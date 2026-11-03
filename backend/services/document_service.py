@@ -485,7 +485,8 @@ def get_document_view_url(document_uuid: str, ctx: UserContext):
     doc = documents_collection.find_one(
         {"document_uuid": document_uuid},
         {"_id": 0, "document_uuid": 1, "document_name": 1, "object_key": 1,
-         "classification": 1, "department_code": 1, "access": 1},
+         "classification": 1, "department_code": 1, "access": 1,
+         "project_gated": 1, "project_ids": 1, "project_exempt_roles": 1},
     )
 
     # Same answer for "does not exist" and "not allowed", so a refusal never confirms a document exists.

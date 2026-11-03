@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from database.connection import users_collection, documents_collection
+from database.connection import users_collection, documents_collection, audit_log_collection
 
 #-------------------------------------------------------------------------------------
 
@@ -25,6 +25,7 @@ def get_dashboard_data() -> dict:
     """Read-only summary for the admin overview page."""
 
     now = datetime.now(timezone.utc)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
     # --- Stats -----------------------------------------------------------------------
@@ -39,7 +40,10 @@ def get_dashboard_data() -> dict:
             {"needs_classification": {"$ne": True}}
         ),
         # Not recorded anywhere yet.
-        "daily_rag_queries": 0,
+        "daily_rag_queries": audit_log_collection.count_documents({
+            "action" : "rag.ask",
+            "ts" : {"$gte" : today_start}
+        }),
         "avg_latency_ms": None,
         "security_status": None,
     }

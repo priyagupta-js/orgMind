@@ -42,7 +42,7 @@ def chunk_access_fields(document: dict) -> dict:
     """
     access = document.get("access") or {}
 
-    return {
+    fields = {
         "classification": document.get("classification", "restricted"),
         "department_code": document.get("department_code"),
         "access": access,
@@ -50,6 +50,15 @@ def chunk_access_fields(document: dict) -> dict:
         "allowed_departments": access.get("departments", []),
         "allowed_users": access.get("users", []),
     }
+
+    # Project gate (scripts/assign_project_access.py): copied only when the document has it,
+    # so re-processed chunks of a project document stay gated.
+    if "project_gated" in document:
+        fields["project_gated"] = bool(document.get("project_gated"))
+        fields["project_ids"] = list(document.get("project_ids") or [])
+        fields["project_exempt_roles"] = list(document.get("project_exempt_roles") or [])
+
+    return fields
 
 #-------------------------------------------------------------------------------------------------------------
 
