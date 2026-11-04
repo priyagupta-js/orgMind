@@ -1,4 +1,11 @@
-# Finds matching chunks with MongoDB Vector Search plus Neo4j, and returns only the ones the user is allowed to see.
+"""
+Its job is to:
+1. Find document chunks relevant to the user's question.
+2. Search using Vector Search, Keyword Search and Neo4j.
+3. Remove duplicate and irrelevant chunks.
+4. Check user permissions.
+5. Select the best chunks and send them to the LLM.
+"""
 
 import logging
 import re

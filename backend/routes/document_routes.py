@@ -17,7 +17,7 @@ from services.document_service import (
     upload_document,
     get_document_view_url,
 )
-from services.rag_service import ingest_document
+from services.rag_service import ingest_document, sync_all_documents
 from utils.auth import get_current_user, require_permission
 
 #----------------------------------------------------------------------------------------------------------------
@@ -102,3 +102,12 @@ def document_view_url(
 ):
     """Short-lived link to the original PDF. Same visibility rule as answers; 404 when not allowed."""
     return get_document_view_url(document_uuid, ctx)
+
+#----------------------------------------------------------------------------------------------------------------
+
+@router.post("/sync-index")
+def sync_index(actor: UserContext = Depends(require_permission("documents.manage"))):
+
+    """Synchronize documents in R2 storage with MongoDB Vector Search and Neo4j."""
+
+    return sync_all_documents(actor)

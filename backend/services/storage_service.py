@@ -146,3 +146,35 @@ def presigned_view_url(object_key: str, filename: str, ttl_seconds: int = PRESIG
     except _storage_errors() as exc:
         logger.error("Presigning failed for %s: %s", object_key, exc)
         raise HTTPException(status_code=502, detail="Could not create a link to the document.") from exc
+
+#-----------------------------------------------------------------
+
+def list_r2_documents() -> list[dict]:
+    """List all PDF objects stored in the private R2 bucket."""
+    client = _get_client()
+    paginator = client.get_paginator("list_objects_v2")
+    objects = []
+
+    try:
+        for page in paginator.paginate(Bucket=R2_BUCKET, Prefix=OBJECT_PREFIX):
+            for item in page.get("Contents", []):
+                key = item["Key"]
+                if key.lower().endswith(".pdf"):
+                    # Extract document_uuid from "documents/{uuid}.pdf"
+                    filename = key[len(OBJECT_PREFIX):]
+                    doc_uuid = filename[:-4] if filename.lower().endswith(".pdf") else filename
+                    objects.append({
+                        "object_key": key,
+                        "document_uuid": doc_uuid,
+                        "size_bytes": item.get("Size", 0),
+                        "last_modified": item.get("LastModified"),
+                        "etag": item.get("ETag", "").strip('"'),
+                    })
+        return objects
+
+    except _storage_errors() as exc:
+        logger.error("R2 list_objects failed: %s", exc)
+        raise HTTPException(
+            status_code=502, 
+            detail="Could not list documents from R2 storage."
+        ) from exc

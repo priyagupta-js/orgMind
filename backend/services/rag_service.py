@@ -20,6 +20,7 @@ from services import storage_service
 from services.embedding_service import get_embedding
 from services.graph_service import sync_document_to_graph
 from services.pdf_service import read_pdf, sha256_hex
+from services import audit_service
 
 
 load_dotenv()
@@ -371,3 +372,79 @@ def ingest_document(document: Union[dict, str]):
             status_code=500,
             detail="Document ingestion failed. Check the backend logs.",
         ) from exc
+
+#-------------------------------------------------------------------------------------------------
+
+def sync_all_documents(actor=None):
+
+    """Synchronize all authorized documents in R2 and MongoDb with Vector Search and Neo4j"""
+
+    # 1. Fetch all documents currently registred in MongoDB
+    registered_docs = list(documents_collection.find({}, {"_id":0} ))
+    mongo_by_uuid = {d["document_uuid"]: d for d in registered_docs if d.get("document_uuid")}
+
+    # 2. Check R2 if configured to discover any files
+    r2_uuids = set()
+
+    if storage_service.is_configured():
+        try : 
+            r2_files = storage_service.list_r2_documents()
+            r2_uuids = {f["document_uuid"] for f in r2_files}
+        except Exception as e:
+            logger.warning("Could not list R2 documents during sync : %s", e)
+
+    # 3. Determine list of documents to sync (only authorized/non-archived documents)
+    target_docs = [
+        d for d in registered_docs
+        if d.get("status") not in ("archived", "quarantined", "draft")
+    ]
+
+    synced_count = 0
+    up_to_date_count = 0
+    failed_count = 0
+    graph_failed_count = 0
+    errors = []
+
+    for doc in target_docs:
+        doc_uuid = doc.get("document_uuid")
+        doc_name = doc.get("document_name") or doc_uuid
+
+        try:
+            res = ingest_document(doc_uuid)
+            if "already up to date" in (res.get("message") or "").lower():
+                up_to_date_count += 1
+            else:
+                synced_count += 1
+
+            # Chunks are saved, but the Neo4j copy failed: report it instead of hiding it.
+            if res.get("graph_sync_status") == "failed":
+                graph_failed_count += 1
+                errors.append({"document_uuid" : doc_uuid, "document_name":doc_name, "error":res.get("graph_sync_error") or "Graph sync failed."})
+
+        except Exception as exc:
+            failed_count += 1
+            errors.append({"document_uuid" : doc_uuid, "document_name":doc_name, "error":str(exc)})
+            logger.error("Sync failed for %s: %s", doc_name, exc)
+
+    # R2 files with no MongoDB record cannot be ingested (no access rules): report them for the admin.
+    not_registered_in_r2 = sorted(r2_uuids - set(mongo_by_uuid))
+
+    summary = {
+        "total_documents" : len(target_docs),
+        "synced" : synced_count,
+        "up_to_date" : up_to_date_count,
+        "failed" : failed_count,
+        "graph_failed" : graph_failed_count,
+        "not_registered_in_r2" : len(not_registered_in_r2),
+        "not_registered_in_r2_uuids" : not_registered_in_r2,
+        "errors" : errors
+    }
+
+    if actor :
+        audit_service.record(
+            actor,
+            "rag.index.sync",
+            "system",
+            after=summary,
+        )
+    return summary

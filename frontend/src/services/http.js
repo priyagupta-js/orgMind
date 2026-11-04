@@ -47,7 +47,7 @@ export async function api(path, { method = "GET", body, auth = true } = {}) {
 
   const data = await response.json().catch(() => ({}));
 
-  if (response.status === 401 && auth) {
+  if ((response.status === 401 || (response.status === 403 && data?.detail?.includes("blocked"))) && auth) {
     clearSession();
     if (typeof window !== "undefined") window.location.replace("/login");
     throw new Error("NOT_AUTHENTICATED");

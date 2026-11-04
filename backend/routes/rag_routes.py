@@ -28,7 +28,7 @@ def _retrieve(search_text: str, ctx: UserContext):
     plan = plan_retrieval(search_text)
 
     # At most 3 chunks per document, so multi-document questions (impact, dependencies) get a wider mix of sources.
-    chunks = retrieve_relevant_chunks(question=search_text, ctx=ctx, limit=10, max_per_document=3, plan=plan)
+    chunks = retrieve_relevant_chunks(question=search_text, ctx=ctx, limit=10, max_per_document=5, plan=plan)
     facts = retrieve_graph_facts(plan, ctx)
     return plan, chunks, facts
 
