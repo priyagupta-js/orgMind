@@ -7,11 +7,11 @@ export default function AdminOverviewPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Admin Overview</h1>
-          {/* <p className="mt-1 text-sm text-ink-3">
+          <p className="mt-1 text-sm text-ink-3">
             Real-time metrics, system health, and recent knowledge ingestion activity.
-          </p> */}
+          </p>
         </div>
-        {/* <SyncButton /> */}
+        <SyncButton />
       </div>
 
       <DashboardOverview />

@@ -20,3 +20,7 @@ out/
 *.log
 # Assignment and company documents (not committed)
 Documents/
+
+Claude outputs
+
+eval_results

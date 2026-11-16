@@ -42,142 +42,6 @@ DOCUMENTS_ROOT = (
 
 #-----------------------------------------------------------------------------------------------------------
 
-def validate_folder_path(folder_path: str):
-    """Ensure the required folder is inside approved root."""
-
-    if DOCUMENTS_ROOT is None:
-        raise HTTPException(
-            status_code=500,
-            detail="DOCUMENTS_ROOT is not configured in .env."
-        )
-
-    if not DOCUMENTS_ROOT.is_dir():
-        raise HTTPException(
-            status_code=500,
-            detail="DOCUMENTS_ROOT must point to an existing directory."
-        )
-
-    requested_path = Path(folder_path)
-
-    if not requested_path.is_absolute():
-        requested_path = DOCUMENTS_ROOT / requested_path
-
-    try : 
-        requested_path = requested_path.resolve(strict=True)
-        requested_path.relative_to(DOCUMENTS_ROOT)
-    except (ValueError, OSError, RuntimeError):
-        raise HTTPException(
-            status_code=400,
-            detail="Folder must exist inside the approved documents root."
-        )
-
-    if not requested_path.is_dir():
-        raise HTTPException(
-            status_code=400,
-            detail="The supplied path is not a directory."
-        )
-
-    return requested_path
-
-#-----------------------------------------------------------------------------------------------------------
-
-def scan_pdf_folder(folder_path: str):
-    """Register PDF metadata in MongoDB"""
-
-    folder = validate_folder_path(folder_path)
-
-    created = []
-    skipped = []
-    errors = []
-
-    # Search the selected folder and its subfolders.
-    for pdf_path in folder.rglob("*"):
-        if not pdf_path.is_file() or pdf_path.suffix.lower() != ".pdf":
-            continue
-
-        try :
-            resolved_path = pdf_path.resolve(strict=True)
-            resolved_path.relative_to(DOCUMENTS_ROOT)
-
-            stat = resolved_path.stat()
-
-            document_name = resolved_path.name
-            file_path = os.path.normcase(str(resolved_path))
-
-            # Use the file's actual modification time.
-            last_update = datetime.fromtimestamp(
-                stat.st_mtime,
-                tz=timezone.utc
-            )
-
-            existing = documents_collection.find_one(
-                {"file_path": file_path},
-                {"_id": 0, "document_uuid": 1}
-            )
-
-            if existing:
-                # Do Not overwrite the admin's category or allowed roles.
-                documents_collection.update_one(
-                    {"file_path" : file_path},
-                    {
-                        "$set" : {
-                            "document_name" : document_name,
-                            "last_update" : last_update
-                        }
-                    }
-                )
-
-                skipped.append({
-                    "document_name" : document_name,
-                    "reason" : "Already registered; metadata checked"
-                })
-                continue
-
-            document = {
-                "document_uuid" : str(uuid.uuid4()),
-                "document_name" : document_name,
-                "category" : None,
-                "last_update" : last_update,
-                # Safe defaults for a freshly scanned file; an admin must classify it.
-                "department_code" : None,
-                "classification" : "internal",
-                "access" : {"departments": [], "roles": [], "users": []},
-                "needs_classification" : True,
-                "file_path" : file_path
-            }
-
-            documents_collection.insert_one(document)
-
-            created.append({
-                "document_uuid" : document["document_uuid"],
-                "document_name" : document_name
-            })
-
-        except DuplicateKeyError:
-             # Another scan may have registered this file concurrently.
-            skipped.append({
-                "document_name": pdf_path.name,
-                "reason": "Already registered"
-            })
-
-        except (OSError, PermissionError) as exc:
-            errors.append({
-                "document_name": pdf_path.name,
-                "reason": str(exc)
-            })
-
-    return {
-        "message": "Folder scan completed",
-        "created_count": len(created),
-        "existing_count": len(skipped),
-        "error_count": len(errors),
-        "created": created,
-        "existing": skipped,
-        "errors": errors
-    }
-
-#-----------------------------------------------------------------------------------------------------------
-
 PUBLIC_FIELDS = {
     "_id": 0,
     "document_uuid": 1,
@@ -261,8 +125,8 @@ def update_document_access(document_uuid: str, data: DocumentAccessUpdate, actor
             after["classification"],
             after["access"]
         )
-    except Exception as exc:
-        print(f"Graph access update failed for {document_uuid} : exc")
+    except Exception:
+        logger.exception("Graph access update failed for %s", document_uuid)
 
     doc_name = before.get("document_name") or document_uuid
     audit_service.record(
@@ -297,8 +161,8 @@ def delete_document(document_uuid: str, actor: UserContext):
     # Keep Neo4j in step with MongoDB. A graph error must not block the delete
     try : 
         delete_document_from_graph(document_uuid)
-    except Exception as exc:
-        print(f"Graph delete failed for {document_uuid} : {exc}")
+    except Exception:
+        logger.exception("Graph delete failed for %s; Neo4j data for it is orphaned", document_uuid)
 
     doc_name = doc.get("document_name") or document_uuid
     audit_service.record(actor, "document.delete", doc_name, before={"document_name": doc_name})
@@ -308,57 +172,6 @@ def delete_document(document_uuid: str, actor: UserContext):
         "document_uuid": document_uuid
     }
 
-
-#-----------------------------------------------------------------------------------------------------------
-
-def scan_and_ingest_pdf_folder(folder_path: str):
-    """Register the PDFs in a folder, then chunk and embed each one so it becomes searchable."""
-
-    from services.rag_service import ingest_document  # heavy imports stay lazy
-
-    scan_result = scan_pdf_folder(folder_path)
-    folder = validate_folder_path(folder_path)
-
-    ingestion_results = []
-    ingestion_errors = []
-
-    for pdf_path in folder.rglob("*"):
-        if not pdf_path.is_file() or pdf_path.suffix.lower() != ".pdf":
-            continue
-
-        try:
-            resolved_path = pdf_path.resolve(strict=True)
-            resolved_path.relative_to(DOCUMENTS_ROOT)
-
-            document = documents_collection.find_one(
-                {"file_path": os.path.normcase(str(resolved_path))},
-                {"_id": 0, "document_uuid": 1, "document_name": 1},
-            )
-
-            if not document:
-                ingestion_errors.append({"document_name": pdf_path.name, "reason": "PDF was not registered in documents."})
-                continue
-
-            ingestion_results.append({
-                "document_uuid": document["document_uuid"],
-                "document_name": document["document_name"],
-                "result": ingest_document(document["document_uuid"]),
-            })
-
-        except Exception as exc:
-            ingestion_errors.append({
-                "document_name": pdf_path.name,
-                "reason": getattr(exc, "detail", None) or str(exc),
-                "error_type": type(exc).__name__,
-            })
-
-    return {
-        **scan_result,
-        "ingested_count": len(ingestion_results),
-        "ingestion_results": ingestion_results,
-        "ingestion_errors": ingestion_errors,
-        "message": "Folder scan and ingestion finished.",
-    }
 
 #-----------------------------------------------------------------------------------------------------------
 
@@ -374,6 +187,7 @@ def _clean_filename(name) -> str:
 
     return base or "document.pdf"
 
+#-----------------------------------------------------------------------------------------------------------
 
 def _read_upload(file) -> bytes:
     """Read at most the size limit + 1 byte, so an oversized file is rejected without reading all of it."""
@@ -385,6 +199,7 @@ def _read_upload(file) -> bytes:
 
     return data
 
+#-----------------------------------------------------------------------------------------------------------
 
 def upload_document(file, actor: UserContext):
     """Store an uploaded PDF in the private R2 bucket, register it, then chunk and embed it."""
@@ -482,7 +297,8 @@ def get_document_view_url(document_uuid: str, ctx: UserContext):
     doc = documents_collection.find_one(
         {"document_uuid": document_uuid},
         {"_id": 0, "document_uuid": 1, "document_name": 1, "object_key": 1,
-         "classification": 1, "department_code": 1, "access": 1},
+         "classification": 1, "department_code": 1, "access": 1,
+         "project_gated": 1, "project_ids": 1, "project_exempt_roles": 1},
     )
 
     # Same answer for "does not exist" and "not allowed", so a refusal never confirms a document exists.
@@ -498,3 +314,5 @@ def get_document_view_url(document_uuid: str, ctx: UserContext):
     audit_service.record(ctx, "document.view", document_uuid)
 
     return {"url": url, "expires_in": storage_service.PRESIGNED_URL_TTL_SECONDS}
+
+#-----------------------------------------------------------------------------------------------------------

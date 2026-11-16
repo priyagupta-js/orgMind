@@ -23,6 +23,10 @@ FILTER_PATHS = [
     "access.roles",
     "access.departments",
     "document_uuid",
+    # Project gate (services/access/policy.py)
+    "project_gated",
+    "project_ids",
+    "project_exempt_roles",
 ]
 
 DEFAULT_VECTOR_FIELD = {"type": "vector", "path": "embedding", "numDimensions": EMBEDDING_DIM, "similarity": "cosine"}

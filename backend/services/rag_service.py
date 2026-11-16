@@ -1,8 +1,8 @@
+# Prepares a document for search: splits the text into chunks of 800 characters, turns each chunk into a vector, saves it in MongoDB, and copies the document’s access rules onto every chunk.
+
 import os
 import hashlib
 import logging
-import traceback
-
 
 from typing import Union
 from uuid import uuid4
@@ -20,6 +20,7 @@ from services import storage_service
 from services.embedding_service import get_embedding
 from services.graph_service import sync_document_to_graph
 from services.pdf_service import read_pdf, sha256_hex
+from services import audit_service
 
 
 load_dotenv()
@@ -42,7 +43,7 @@ def chunk_access_fields(document: dict) -> dict:
     """
     access = document.get("access") or {}
 
-    return {
+    fields = {
         "classification": document.get("classification", "restricted"),
         "department_code": document.get("department_code"),
         "access": access,
@@ -50,6 +51,15 @@ def chunk_access_fields(document: dict) -> dict:
         "allowed_departments": access.get("departments", []),
         "allowed_users": access.get("users", []),
     }
+
+    # Project gate (scripts/assign_project_access.py): copied only when the document has it,
+    # so re-processed chunks of a project document stay gated.
+    if "project_gated" in document:
+        fields["project_gated"] = bool(document.get("project_gated"))
+        fields["project_ids"] = list(document.get("project_ids") or [])
+        fields["project_exempt_roles"] = list(document.get("project_exempt_roles") or [])
+
+    return fields
 
 #-------------------------------------------------------------------------------------------------------------
 
@@ -72,7 +82,7 @@ def validate_document_path(file_path: str) -> Path:
     if not path.exists():
         raise HTTPException(
             status_code=404,
-            detail=f"Document file not found: {path}",
+            detail="The document file was not found on the server.",
         )
 
     if not path.is_file():
@@ -135,22 +145,25 @@ def sync_document_graph(document: dict, chunks: list) -> dict:
             "graph_sync_status": "indexed",
         }
 
-    except Exception as exc:
-        traceback.print_exc()
+    except Exception:
+        logger.exception("Graph sync failed for %s", document["document_uuid"])
+
+        # Neo4j error text can contain query and host details: it stays in the log.
+        error = "Graph sync failed. Check the backend logs."
 
         documents_collection.update_one(
             {"document_uuid": document["document_uuid"]},
             {
                 "$set": {
                     "graph_sync_status": "failed",
-                    "graph_sync_error": str(exc),
+                    "graph_sync_error": error,
                 }
             },
         )
 
         return {
             "graph_sync_status": "failed",
-            "graph_sync_error": str(exc),
+            "graph_sync_error": error,
         }
 
 #-------------------------------------------------------------------------------------------------------------
@@ -352,10 +365,86 @@ def ingest_document(document: Union[dict, str]):
         raise
 
     except Exception as exc:
-        traceback.print_exc()  # full detail stays in the backend logs
-        _mark_failed(document_uuid, exc)
+        logger.exception("Ingestion failed for %s", document_uuid)  # full detail stays in the backend logs
+        _mark_failed(document_uuid, "Document ingestion failed.")
 
         raise HTTPException(
             status_code=500,
             detail="Document ingestion failed. Check the backend logs.",
         ) from exc
+
+#-------------------------------------------------------------------------------------------------
+
+def sync_all_documents(actor=None):
+
+    """Synchronize all authorized documents in R2 and MongoDb with Vector Search and Neo4j"""
+
+    # 1. Fetch all documents currently registred in MongoDB
+    registered_docs = list(documents_collection.find({}, {"_id":0} ))
+    mongo_by_uuid = {d["document_uuid"]: d for d in registered_docs if d.get("document_uuid")}
+
+    # 2. Check R2 if configured to discover any files
+    r2_uuids = set()
+
+    if storage_service.is_configured():
+        try : 
+            r2_files = storage_service.list_r2_documents()
+            r2_uuids = {f["document_uuid"] for f in r2_files}
+        except Exception as e:
+            logger.warning("Could not list R2 documents during sync : %s", e)
+
+    # 3. Determine list of documents to sync (only authorized/non-archived documents)
+    target_docs = [
+        d for d in registered_docs
+        if d.get("status") not in ("archived", "quarantined", "draft")
+    ]
+
+    synced_count = 0
+    up_to_date_count = 0
+    failed_count = 0
+    graph_failed_count = 0
+    errors = []
+
+    for doc in target_docs:
+        doc_uuid = doc.get("document_uuid")
+        doc_name = doc.get("document_name") or doc_uuid
+
+        try:
+            res = ingest_document(doc_uuid)
+            if "already up to date" in (res.get("message") or "").lower():
+                up_to_date_count += 1
+            else:
+                synced_count += 1
+
+            # Chunks are saved, but the Neo4j copy failed: report it instead of hiding it.
+            if res.get("graph_sync_status") == "failed":
+                graph_failed_count += 1
+                errors.append({"document_uuid" : doc_uuid, "document_name":doc_name, "error":res.get("graph_sync_error") or "Graph sync failed."})
+
+        except Exception as exc:
+            failed_count += 1
+            errors.append({"document_uuid" : doc_uuid, "document_name":doc_name, "error":str(exc)})
+            logger.error("Sync failed for %s: %s", doc_name, exc)
+
+    # R2 files with no MongoDB record cannot be ingested (no access rules): report them for the admin.
+    not_registered_in_r2 = sorted(r2_uuids - set(mongo_by_uuid))
+
+    summary = {
+        "total_documents" : len(target_docs),
+        "synced" : synced_count,
+        "up_to_date" : up_to_date_count,
+        "failed" : failed_count,
+        "graph_failed" : graph_failed_count,
+        "not_registered_in_r2" : len(not_registered_in_r2),
+        "not_registered_in_r2_uuids" : not_registered_in_r2,
+        "errors" : errors
+    }
+
+    if actor :
+        audit_service.record(
+            actor,
+            "rag.index.sync",
+            "system",
+            after=summary,
+        )
+    return summary
