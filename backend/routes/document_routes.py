@@ -9,11 +9,9 @@ from models.document_model import (
 )
 from services.access.policy import UserContext
 from services.document_service import (
-    scan_pdf_folder,
     list_documents,
     update_document_access,
     delete_document,
-    scan_and_ingest_pdf_folder,
     upload_document,
     get_document_view_url,
 )
@@ -26,15 +24,6 @@ router = APIRouter(
     prefix="/api/documents",
     tags=["Document Management"]
 )
-
-#----------------------------------------------------------------------------------------------------------------
-
-@router.post("/scan-folder")
-def scan_folder(
-    request: FolderScanRequest,
-    actor: UserContext = Depends(require_permission("documents.manage"))
-):
-    return scan_pdf_folder(request.folder_path)
 
 #----------------------------------------------------------------------------------------------------------------
 
@@ -60,17 +49,6 @@ def remove_document(
     actor: UserContext = Depends(require_permission("documents.manage"))
 ):
     return delete_document(document_uuid, actor)
-
-
-#----------------------------------------------------------------------------------------------------------------
-
-@router.post("/scan-and-ingest")
-def scan_and_ingest_folder(
-    request: FolderScanRequest,
-    actor: UserContext = Depends(require_permission("documents.manage"))
-):
-    """Register PDFs in a folder and make them searchable."""
-    return scan_and_ingest_pdf_folder(request.folder_path)
 
 #----------------------------------------------------------------------------------------------------------------
 

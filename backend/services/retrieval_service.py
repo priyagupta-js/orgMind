@@ -102,7 +102,7 @@ def _vector_search(
 def _keyword_search(
     question: str,
     ctx: UserContext,
-    candidate_limit: int = 30,
+    candidate_limit: int = 50,
     document_uuids: list | None = None,
 ) -> list:
     """Search MongoDB for chunks matching keywords in the question.

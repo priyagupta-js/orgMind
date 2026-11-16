@@ -48,11 +48,15 @@ NVIDIA_RERANK_TIMEOUT_SECONDS = float(os.getenv("NVIDIA_RERANK_TIMEOUT_SECONDS",
 _local_model = None
 _local_model_lock = threading.Lock()
 
+#--------------------------------------------------------------------------------------------------------------------------------
 
+# Converts a raw model score into a probability-like value between 0 and 1.
 def _sigmoid(value: float) -> float:
     return 1.0 / (1.0 + math.exp(-value)) if value >= 0 else math.exp(value) / (1.0 + math.exp(value))
 
+#--------------------------------------------------------------------------------------------------------------------------------
 
+#Loads the local MiniLM reranker only the first time it is needed. A lock prevents two simultaneous requests from loading it twice.
 def _get_local_model():
     global _local_model
 
@@ -65,7 +69,9 @@ def _get_local_model():
 
     return _local_model
 
+#--------------------------------------------------------------------------------------------------------------------------------
 
+# Sends the question paired with every chunk text to the local cross-encoder and returns a relevance score for each chunk.
 def _score_local(question: str, texts: list[str]) -> list[float]:
     """Score with the local MiniLM cross-encoder; returns sigmoid probabilities."""
 
@@ -82,7 +88,9 @@ def _score_local(question: str, texts: list[str]) -> list[float]:
 
     return [float(score) for score in scores]
 
+#--------------------------------------------------------------------------------------------------------------------------------
 
+#Calls NVIDIA’s reranking API with the question and chunk texts. It reads the returned rankings, converts logits with _sigmoid, and puts each score back in its original chunk position.
 def _score_nvidia(question: str, texts: list[str]) -> list[float]:
     """Score with the NVIDIA hosted reranker; returns sigmoid probabilities."""
 
@@ -115,7 +123,12 @@ def _score_nvidia(question: str, texts: list[str]) -> list[float]:
         scores[int(item["index"])] = _sigmoid(float(item["logit"]))
     return scores
 
+#--------------------------------------------------------------------------------------------------------------------------------
 
+# Selects which scorer(s) to try from RERANK_PROVIDER.
+# - nvidia: NVIDIA first, then local fallback.
+# - local: local model only.
+# - anything else, including none: no reranking.
 def _providers() -> list[tuple[str, Callable[[str, list[str]], list[float]]]]:
     if RERANK_PROVIDER == "nvidia":
         return [("nvidia", _score_nvidia), ("local", _score_local)]
@@ -123,7 +136,11 @@ def _providers() -> list[tuple[str, Callable[[str, list[str]], list[float]]]]:
         return [("local", _score_local)]
     return []
 
+#--------------------------------------------------------------------------------------------------------------------------------
 
+# Main function. It extracts chunk text, tries the configured providers, adds rerank_score and rerank_provider to each chunk, sorts best-to-worst, and returns the reordered chunks. It returns:
+# - [] when no chunks exist;
+# - None when reranking is disabled or every provider failed.
 def rerank(question: str, chunks: list) -> list | None:
     """
     Return the chunks sorted by cross-encoder relevance, each with `rerank_score` and
@@ -152,21 +169,27 @@ def rerank(question: str, chunks: list) -> list | None:
 
     return None
 
+#--------------------------------------------------------------------------------------------------------------------------------
 
+# Finds the highest rerank_score. Returns None if the chunks were never reranked.
 def top_score(chunks: list) -> float | None:
     """Best rerank score among the chunks, or None if they were not reranked."""
 
     scores = [c["rerank_score"] for c in chunks if c.get("rerank_score") is not None]
     return max(scores) if scores else None
 
+#--------------------------------------------------------------------------------------------------------------------------------
 
+# Checks whether the best reranked chunk is below RERANK_MIN_SCORE. If yes, the answer pipeline should abstain rather than make an unsupported answer.
 def is_low_confidence(chunks: list) -> bool:
     """True when the chunks were reranked and even the best one is below the threshold."""
 
     best = top_score(chunks)
     return best is not None and best < RERANK_MIN_SCORE
 
+#--------------------------------------------------------------------------------------------------------------------------------
 
+# Produces a small safe-to-log summary: provider, highest score, threshold, and each chunk’s IDs/page/score. It deliberately excludes document text.
 def audit_summary(chunks: list) -> dict | None:
     """Compact rerank details for the audit log (no chunk text)."""
 
@@ -187,3 +210,5 @@ def audit_summary(chunks: list) -> dict | None:
             for c in chunks
         ],
     }
+
+#--------------------------------------------------------------------------------------------------------------------------------

@@ -178,28 +178,35 @@ def initialize_graph():
     driver = get_neo4j_driver()
 
     queries = [
+        # Prevents duplicate documents nodes
         """
         CREATE CONSTRAINT document_uuid_unique IF NOT EXISTS
         FOR (d:Document)
         REQUIRE d.document_uuid IS UNIQUE
         """,
+
+        # Prevents duplicate chunk nodes
         """
         CREATE CONSTRAINT chunk_uuid_unique IF NOT EXISTS
         FOR (c:Chunk)
         REQUIRE c.chunk_uuid IS UNIQUE
         """,
+
+        # Prevents duplicate topic names
         """
         CREATE CONSTRAINT topic_name_unique IF NOT EXISTS
         FOR (t:Topic)
         REQUIRE t.name IS UNIQUE
         """,
-        # One node per entity, e.g. only one "finance dept".
+
+        # Prevents duplicate entity nodes. One node per entity, e.g. only one "finance dept".
         """
         CREATE CONSTRAINT entity_key_unique IF NOT EXISTS
         FOR (e:Entity)
         REQUIRE e.key IS UNIQUE
         """,
-        # Fast clean-up of a document's relations on delete or re-upload.
+
+        # This code creates an index on Neo4j relationships to make searching and deleting relationships faster.  Fast clean-up of a document's relations on delete or re-upload.
         """
         CREATE INDEX related_to_document IF NOT EXISTS
         FOR ()-[r:RELATED_TO]-()
@@ -224,6 +231,9 @@ def initialize_graph():
     except Exception as exc:
         logger.warning("Could not create the entity full-text index: %s: %s", type(exc).__name__, exc)
 
+#--------------------------------------------------------------------------------------------------------------------------
+
+# Gets which departments, roles, and users can access a document.
 
 def get_access_fields(record):
     """Convert access settings to Neo4j-compatible properties."""
@@ -251,6 +261,9 @@ def get_access_fields(record):
         ),
     }
 
+#--------------------------------------------------------------------------------------------------------------------------
+
+# Identifies document topics using predefined keywords.
 
 def detect_topics(chunk_records):
     """Find topics supported by the document's actual chunk text."""
@@ -272,6 +285,8 @@ def detect_topics(chunk_records):
     return matched_topics
 
 #------------------------------------------------------------------------------------------------------------------------------
+
+# Reuses previously extracted entities if the file hasn't changed.
 
 def _load_saved_entities(document_uuid, file_hash):
     """
@@ -309,6 +324,8 @@ def _load_saved_entities(document_uuid, file_hash):
     return {"entities": entities, "relations": relations}
 
 #------------------------------------------------------------------------------------------------------------------------------
+
+# Creates or updates document nodes, chunks, topics, entities, and their relationships.
 
 def sync_document_to_graph(document, chunk_records):
     """
@@ -428,17 +445,17 @@ def sync_document_to_graph(document, chunk_records):
                 description=topic["description"],
             ).consume()
 
-                # 6. Entities: Chunk -[:MENTIONS]-> Entity (one shared node per entity key).
+        # 6. Entities: Chunk -[:MENTIONS]-> Entity (one shared node per entity key).
         tx.run(
-            """
-            UNWIND $entities AS ent
-            MATCH (c:Chunk {chunk_uuid: ent.chunk_uuid})
-            MERGE (e:Entity {key: ent.key})
-              ON CREATE SET e.name = ent.name, e.type = ent.type
-            MERGE (c)-[:MENTIONS]->(e)
+             """
+             UNWIND $entities AS ent
+             MATCH (c:Chunk {chunk_uuid: ent.chunk_uuid})
+             MERGE (e:Entity {key: ent.key})
+             ON CREATE SET e.name = ent.name, e.type = ent.type
+             MERGE (c)-[:MENTIONS]->(e)
             """,
             entities=graph_data["entities"],
-        ).consume()
+            ).consume()
 
         # 7. Relations: Entity -[:RELATED_TO {type}]-> Entity, with the chunk/document as evidence.
         tx.run(
@@ -467,6 +484,8 @@ def sync_document_to_graph(document, chunk_records):
         session.execute_write(write_graph)
 
 #---------------------------------------------------------------------------------------------------------------
+
+# Deletes a document, its chunks, and unused entities.
 
 def delete_document_from_graph(document_uuid):
     """Remove a document and its chunk from neo4j. Shared topic nodes are kept. """
@@ -507,6 +526,8 @@ def delete_document_from_graph(document_uuid):
         session.execute_write(delete_graph)
 
 #---------------------------------------------------------------------------------------------------------------
+
+# Updates document and chunk permissions.
 
 def update_document_access_in_graph(document_uuid, department_code, classification, access):
     """Copy a document's new access rules onto its Document and chunk nodes."""
