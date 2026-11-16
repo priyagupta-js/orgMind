@@ -5,6 +5,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from services.masking import mask_text_for_user
 from services import audit_service, chat_service, rerank_service
 from services.access.policy import UserContext
 from services.intent_service import detect_intent
@@ -255,6 +256,7 @@ def answer_question(
         question=llm_question,
         context="\n\n---\n\n".join(context_parts),
     )
+    answer, final_masked_categories = mask_text_for_user(answer, ctx)
     abstained = is_abstention(answer)
 
     sources = [] if abstained else list({
@@ -280,8 +282,13 @@ def answer_question(
         }),
     }
 
+
     if history:
         audit_after["history_questions"] = len(history)
+
+    if final_masked_categories:
+        audit_after["masking_applied"] = True
+        audit_after["masked_categories"] = final_masked_categories
 
     if abstained:
         audit_after["abstained"] = "llm"

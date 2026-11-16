@@ -6,8 +6,9 @@ import re
 from collections import defaultdict
 
 from fastapi import HTTPException
+from flask import ctx
 
-from services.masking import mask_chunks_for_user
+from services.masking import mask_chunks_for_user, mask_facts_for_user
 
 from database.connection import documents_chunk_collection
 from database.neo4j_connection import (
@@ -503,7 +504,10 @@ def retrieve_graph_facts(plan: RetrievalPlan, ctx: UserContext) -> list:
         if len(facts) >= MAX_GRAPH_FACTS:
             break
 
-    return list(facts.values())
+    # Create safe copies before graph facts are added to the LLM context.
+    safe_facts, _ = mask_facts_for_user(list(facts.values()), ctx)
+
+    return safe_facts
 
 
 def _load_entity_chunks(chunk_uuids: list, ctx: UserContext, question_embedding: list) -> list:
