@@ -5,6 +5,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from services.query_planner_service import plan_search_queries
 from services.masking import mask_text_for_user
 from services import audit_service, chat_service, rerank_service
 from services.access.policy import UserContext
@@ -35,6 +36,76 @@ def _retrieve(search_text: str, ctx: UserContext) -> tuple[Any, list, list]:
     facts = retrieve_graph_facts(plan, ctx)
 
     return plan, chunks, facts
+
+def _chunk_key(chunk: dict) -> tuple:
+    """Create a stable key for deduplicating permitted chunks."""
+
+    return (
+        chunk.get("chunk_uuid"),
+        chunk.get("document_uuid"),
+        chunk.get("page"),
+        chunk.get("source"),
+    )
+
+
+def _fact_key(fact: dict) -> tuple:
+    """Create a stable key for deduplicating permitted graph facts."""
+
+    return (
+        fact.get("subject"),
+        fact.get("relation"),
+        fact.get("object"),
+        fact.get("chunk_uuid"),
+        fact.get("document_uuid"),
+        fact.get("page"),
+    )
+
+
+def _merge_retrieval_results(results: list[tuple]) -> tuple[list, list, list]:
+    """Merge permitted chunks and facts from multiple retrieval queries."""
+
+    plans = []
+    chunks_by_key = {}
+    facts_by_key = {}
+
+    for plan, chunks, facts in results:
+        plans.append(plan)
+
+        for chunk in chunks:
+            chunks_by_key.setdefault(_chunk_key(chunk), chunk)
+
+        for fact in facts:
+            facts_by_key.setdefault(_fact_key(fact), fact)
+
+    return plans, list(chunks_by_key.values()), list(facts_by_key.values())
+
+
+def _rerank_merged_chunks(question: str, chunks: list) -> list:
+    """Rerank merged multi-query evidence using the original user question."""
+
+    reranked = rerank_service.rerank(question, chunks)
+
+    if reranked is None:
+        return chunks[:rerank_service.RERANK_TOP_N]
+
+    selected = []
+    per_document_count = {}
+
+    for chunk in reranked:
+        document_uuid = chunk.get("document_uuid")
+        count = per_document_count.get(document_uuid, 0)
+
+        # Keep evidence diverse; do not use more than three chunks per PDF.
+        if count >= 3:
+            continue
+
+        selected.append(chunk)
+        per_document_count[document_uuid] = count + 1
+
+        if len(selected) >= rerank_service.RERANK_TOP_N:
+            break
+
+    return selected
 
 
 def _name_key(text: str | None) -> str:
@@ -172,9 +243,35 @@ def answer_question(
             "num": num,
         }
 
-    plan, chunks, facts = _retrieve(cleaned_question, ctx)
+    planned_queries = plan_search_queries(cleaned_question)
+
+    retrieval_results = [
+            _retrieve(search_query, ctx)
+            for search_query in planned_queries
+        ]
+
+    plans, chunks, facts = _merge_retrieval_results(retrieval_results)
+
+        # Focused questions preserve the previous behaviour.
+        # Broad questions rerank all merged evidence against the original question.
+    if len(planned_queries) > 1:
+            chunks = _rerank_merged_chunks(cleaned_question, chunks)
+
+        # Keep one plan available for the existing no-answer and history logic.
+    plan = plans[0]
 
     llm_question = cleaned_question
+
+    if len(planned_queries) > 1:
+        llm_question = (
+            f"Original user question:\n{cleaned_question}\n\n"
+            "Address these requested aspects using only the provided evidence:\n"
+            + "\n".join(
+                f"- {subquery}"
+                for subquery in planned_queries[1:]
+            )
+        )
+
     history: list[str] = []
 
     # MCP should initially pass False here. Website chat passes True.
@@ -271,6 +368,9 @@ def answer_question(
     sources = _cited_in_answer(sources, answer)
 
     audit_after = {
+        "query_decomposition": len(planned_queries) > 1,
+        "subquery_count": len(planned_queries),
+        "subquery_routes": [item.name for item in plans],
         "question": cleaned_question,
         "chunks": len(chunks),
         "route": plan.name,

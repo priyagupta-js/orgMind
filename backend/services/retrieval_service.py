@@ -64,7 +64,7 @@ def _vector_search(
 
     if document_uuids:
         search_filter = {
-            "$and": [ #uses the $and operator to become the two cosnditions true
+            "$and": [ #uses the $and operator to become the two conditions true
                 permission_filter,
                 {"document_uuid": {"$in": document_uuids}},
             ]
