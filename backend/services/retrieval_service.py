@@ -557,7 +557,7 @@ def _load_entity_chunks(chunk_uuids: list, ctx: UserContext, question_embedding:
 #         "score": 0.96
 #     },
 #     {
-#         "chunk_uuid": "CHUNK-103",
+#         "chunk_uuid": "CHUNK-103",5
 #         "text": "Finance department prepares reports.",
 #         "source": "finance_policy.pdf",
 #         "page": 8,
@@ -728,9 +728,11 @@ def retrieve_relevant_chunks(
         entity_chunks = sorted(entity_chunks, key=lambda c: c.get("score", 0), reverse=True)
         all_candidates = _fuse_ranked_lists(vector_chunks, keyword_chunks, graph_chunks, entity_chunks)
         # Create safe copies before any reranker or LLM-facing path sees chunk text.
-        all_candidates, _ = mask_chunks_for_user(all_candidates, ctx)
+        all_candidates, candidate_masked_categories = mask_chunks_for_user(all_candidates, ctx)
+
+
         if not all_candidates:
-            return []
+          return []
 
         # 5. Rerank: score the best RERANK_CANDIDATES (deduplicated) with a
         # cross-encoder and keep the top RERANK_TOP_N for the LLM.

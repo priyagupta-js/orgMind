@@ -138,6 +138,14 @@ def _is_weak(chunks: list, facts: list) -> bool:
 
     return not facts and rerank_service.is_low_confidence(chunks)
 
+def _collect_masked_categories(chunks: list, facts: list) -> list[str]:
+    """Return unique masking categories from safe retrieved evidence."""
+    categories = {
+        category
+        for item in [*chunks, *facts]
+        for category in item.get("masked_categories", [])
+    }
+    return sorted(categories)
 
 def _save_chat_turn_if_needed(
     *,
@@ -300,6 +308,9 @@ def answer_question(
             else:
                 history = []
 
+    masked_categories = _collect_masked_categories(chunks, facts)
+
+
     if not chunks and not facts:
         return _no_answer(
             ctx=ctx,
@@ -349,6 +360,7 @@ def answer_question(
             )
         )
 
+    # print(masked_categories)
     answer = generate_answer(
         question=llm_question,
         context="\n\n---\n\n".join(context_parts),

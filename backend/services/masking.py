@@ -4,6 +4,10 @@ import re
 
 from services.access.policy import UserContext
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 # Always redact these values, regardless of the user's role.
 SECRET_PATTERNS = [
@@ -46,10 +50,12 @@ COMPENSATION_PATTERN = re.compile(
 # Matches bank-account labels and their numeric values.
 BANK_ACCOUNT_PATTERN = re.compile(
     r"(?i)\b("
-    r"bank\s+account(?:\s+number)?|account\s+number|a/c\s*(?:no|number)?"
-    r")\b"
+    r"bank\s+account(?:\s+(?:number|no\.?))?|"
+    r"account\s+(?:number|no\.?)|"
+    r"a\s*/\s*c\s*(?:(?:no\.?)|number)?"
+    r")"
     r"(\s*(?:is|:|=|of)?\s*)"
-    r"(\d{8,18})"
+    r"(\d(?:[\d\s-]{6,22}\d))"
 )
 
 # Matches financial labels and their associated amounts.
@@ -70,7 +76,7 @@ def _replace_with_label( #	Entire matched text
 ) -> tuple[str, bool]:
     """Replace every matching value with a safe label."""
 
-    masked_text, count = pattern.subn(label, text)
+    masked_text, count = pattern.subn(label, text) #subn tells how many repalcements were made
     return masked_text, count > 0
 
 
@@ -83,6 +89,10 @@ def _replace_labeled_value(
 
     def replacement(match: re.Match) -> str:
         return f"{match.group(1)}{match.group(2)}{label}"
+
+#match.group(1)  # "Salary"
+# match.group(2)  # ": "
+# match.group(3)  # "INR 900000"
 
     masked_text, count = pattern.subn(replacement, text)
     return masked_text, count > 0
@@ -109,6 +119,19 @@ def mask_text_for_user(
     #here is not permission check for secrets, they are always masked
     # Employee API key: abc123 ==Employee [REDACTED_SECRET]
 
+    if not ctx.has("sensitive.financial.read"):
+            for pattern, label in [
+                (BANK_ACCOUNT_PATTERN, "[REDACTED_BANK_ACCOUNT]"),
+                (FINANCIAL_VALUE_PATTERN, "[REDACTED_FINANCIAL_VALUE]"),
+            ]:
+                masked_text, changed = _replace_labeled_value(
+                    masked_text,
+                    pattern,
+                    label,
+                )
+                if changed:
+                    masked_categories.append("financial")
+
     if not ctx.has("sensitive.pii.read"):
         for pattern, label in [
             (EMAIL_PATTERN, "[REDACTED_EMAIL]"),
@@ -133,18 +156,6 @@ def mask_text_for_user(
         if changed:
             masked_categories.append("compensation")
 
-    if not ctx.has("sensitive.financial.read"):
-        for pattern, label in [
-            (BANK_ACCOUNT_PATTERN, "[REDACTED_BANK_ACCOUNT]"),
-            (FINANCIAL_VALUE_PATTERN, "[REDACTED_FINANCIAL_VALUE]"),
-        ]:
-            masked_text, changed = _replace_labeled_value(
-                masked_text,
-                pattern,
-                label,
-            )
-            if changed:
-                masked_categories.append("financial")
 
     # Preserve category order while removing duplicates.
     return masked_text, list(dict.fromkeys(masked_categories))
@@ -160,8 +171,14 @@ def mask_chunks_for_user(
     all_categories: list[str] = []
 
     for chunk in chunks:
-        safe_chunk = dict(chunk) #makes the shallow copy of the chunk, so that we can modify the copy without affecting the original
-        safe_chunk["text"], categories = mask_text_for_user(str(chunk.get("text") or ""),ctx,) #it passes only the chunk text not whole chunk
+        safe_chunk = dict(chunk)
+
+        safe_chunk["text"], categories = mask_text_for_user(
+            str(chunk.get("text") or ""),
+            ctx,
+        )
+
+        safe_chunk["masked_categories"] = categories
         safe_chunks.append(safe_chunk)
         all_categories.extend(categories)
 
@@ -179,18 +196,18 @@ def mask_facts_for_user(
 
     for fact in facts:
         safe_fact = dict(fact)
+        fact_categories = []
 
         for field in ("subject", "relation", "object"):
             safe_fact[field], categories = mask_text_for_user(
                 str(fact.get(field) or ""),
                 ctx,
             )
-            #         safe_fact = {
-            # "subject": "Rahul",
-            # "relation": "HAS_EMAIL",
-            # "object": "[REDACTED_EMAIL]",}
+
+            fact_categories.extend(categories)
             all_categories.extend(categories)
 
+        safe_fact["masked_categories"] = list(dict.fromkeys(fact_categories))
         safe_facts.append(safe_fact)
 
     return safe_facts, list(dict.fromkeys(all_categories))
