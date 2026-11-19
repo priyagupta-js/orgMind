@@ -55,10 +55,8 @@ function buildStats(stats = {}) {
       icon: "chat",
       iconTone: "indigo",
       note: {
-        text: FEATURES.usageMetrics
-          ? `Avg latency: ${num(stats.avg_latency_ms)}ms`
-          : "Not tracked yet",
-        tone: "muted",
+        text: "Queries asked today",
+        tone: "good",
         icon: "none",
       },
     },

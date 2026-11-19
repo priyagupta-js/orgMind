@@ -26,3 +26,7 @@ export const updateDocumentAccess = (documentUuid, access) =>
 
 export const deleteDocument = (documentUuid) =>
   api(`/api/documents/${documentUuid}`, { method: "DELETE" });
+
+export async function syncRagIndex() {
+  return api("/api/documents/sync-index", {method : "POST"});
+}

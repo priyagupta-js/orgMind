@@ -14,7 +14,7 @@ Next.js web app with three surfaces:
 
 - **Login** — one form for everyone; the backend returns the user's permissions and the app routes admins to `/admin`, others to `/dashboard`
 - **Admin portal** (`/admin`) — dashboard, users, organisation (departments/roles), documents (classification + access), audit logs. Sidebar items appear per permission
-- **Employee chat** (`/dashboard`) — ask questions, see cited answers
+- **Employee chat** (`/dashboard`) — ask questions, see cited answers (each citation opens the PDF), conversations saved on the server
 
 The frontend is a **presentation layer only**. It never decides what a user may see — the backend enforces all access control. Hiding a button is UX, not security.
 
@@ -62,7 +62,7 @@ The backend URL comes from `NEXT_PUBLIC_API_BASE_URL` (default `http://127.0.0.1
 NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000
 ```
 
-`NEXT_PUBLIC_DEFAULT_THEME` (`light` | `dark` | `system`, default `light`) sets the colour scheme for first-time visitors. Copy `.env.example` to `.env.local`.
+`NEXT_PUBLIC_DEFAULT_THEME` (`light` | `dark` | `system`, default `light`) sets the colour scheme for first-time visitors. There is no `frontend/.env.example` yet: create `.env.local` by hand with the two variables above.
 
 Only `NEXT_PUBLIC_*` variables reach the browser — never put secrets in them.
 
@@ -86,8 +86,11 @@ src/
 │       └── audit-logs/page.js
 ├── components/               Feature-grouped UI
 │   ├── LoginCard/
-│   ├── EmployeeChat/         ChatApp, Message, Sidebar, icons, data (sample)
-│   └── admin/                AdminShell, AdminSidebar, DashboardOverview, StatCard,
+│   ├── EmployeeChat/         ChatApp (questions + saved conversations), Message (markdown answer + citation cards),
+│   │                         Sidebar (conversation list, delete), icons
+│   ├── ui/                   Badge, DepartmentBadge, IconButton, Pagination, ComingSoon, ThemeSelect
+│   └── admin/                AdminShell, AdminSidebar, DashboardOverview, StatCard, ActivityTable,
+│       │                     SyncButton ("Sync RAG Vector Index" on the Overview page), data.js (nav items), icons
 │       ├── users/            UsersManager, UserModal
 │       ├── organisation/     OrganisationManager (departments, roles, clearance)
 │       ├── documents/        DocumentsManager
@@ -97,10 +100,14 @@ src/
 │   ├── authService.js    login, current user
 │   ├── orgService.js     departments, roles
 │   ├── userService.js    users CRUD
-│   ├── documentService.js  upload, list, access, delete, view URL (PDF preview)
+│   ├── documentService.js  upload, list, access, delete, view URL (PDF preview), syncRagIndex;
+│   │                       scanFolder is legacy (its backend route was removed)
+│   ├── ragService.js     askCompanyBrain(question, conversation_id) → POST /api/rag/ask
+│   ├── chatService.js    saved conversations: list, open, delete (/api/chat/conversations)
 │   ├── auditService.js   audit log page + filters (action, actor)
 │   └── dashboardService.js
-└── lib/                      Framework-agnostic helpers (api base URL, utils, format.js display formatters)
+├── config/                   features.js (feature flags), theme.js
+└── lib/                      Framework-agnostic helpers (api base URL, utils, theme, format.js display formatters)
 ```
 
 ### Rules
@@ -123,7 +130,9 @@ export const updateDocumentAccess = (id, access) =>
   api(`/api/documents/${id}/access`, { method: "PATCH", body: access });
 ```
 
-`api()` adds the Bearer token, parses JSON, and turns FastAPI errors (`detail` as string or validation list) into an `Error` with a user-safe message. A **401 clears the session and redirects to `/login`**; a 403 just throws, and the screen shows the message. Never read the token anywhere else.
+`api()` adds the Bearer token, parses JSON, and turns FastAPI errors (`detail` as string or validation list) into an `Error` with a user-safe message. A **401, or a 403 whose message says the account is blocked, clears the session and redirects to `/login`** (so a user blocked mid-session is signed out on the next call); any other 403 just throws, and the screen shows the message. Never read the token anywhere else.
+
+**Login.** One form for everyone (`LoginCard`). "Remember me" keeps the token in `localStorage`, otherwise in `sessionStorage` (the other copy is always cleared). Users with `users.manage`, `documents.manage` or `org.manage` land on `/admin`, everyone else on `/dashboard`. Form errors clear themselves after 5 seconds.
 
 The UI hides things by permission (`NAV_ITEMS` in `components/admin/data.js`), but that is navigation only — the server enforces every rule.
 
@@ -172,6 +181,14 @@ Never use raw palette classes (`slate-*`, `indigo-*`, `red-*`, `white`, `black`�
 
 **Document preview.** The eye icon beside a document title opens a modal that asks the backend for a short-lived link (`getDocumentViewUrl` → `GET /api/documents/{uuid}/view-url`) and shows the PDF in an `<iframe>`, with an open-in-new-tab link and a close (X) button; Escape and a backdrop click also close it. The frontend never reads storage credentials — the backend checks access and presigns the R2 (Cloudflare) URL.
 
+**Admin Overview.** `DashboardOverview` shows three cards from `GET /admin/dashboard`: Total Users (+ added this month), Indexed Documents (+ how many are classified) and Daily RAG Queries, plus the recent-activity table (relative times such as "5 mins ago"). The System Security Status card is commented out until `FEATURES.securityStatus` has a backend.
+
+**Sync RAG Vector Index.** `SyncButton` (Overview page header) calls `syncRagIndex()` → `POST /api/documents/sync-index` (`documents.manage`). It re-ingests every document that is not archived, quarantined or draft (unchanged files only re-sync Neo4j) and shows one line for 5 seconds: `Synced X docs (Y up to date)`, plus `N failed`, `N graph sync failed` and `N files in storage not registered` when present. Any failed or graph-failed document shows the line in `text-danger`, never as a green success. The button does not create or change the Atlas vector index itself (that is `backend/scripts/ensure_vector_index.py`).
+
+**Document upload.** Drag-and-drop or choose several PDFs at once (`multiple`). Each file is checked in the browser (PDF, ≤ `MAX_UPLOAD_MB`) and then uploaded one by one with its own result: `Indexed: N pages, M chunks`, or `Stored, but not indexed: <reason>` when ingestion failed (the file stays in storage). Each row shows a status badge (`STATUS_TONE`). The legacy folder form is hidden (`FEATURES.legacyFolderScan = false`).
+
+**Employee chat.** Answers render as Markdown (`react-markdown` + `remark-gfm`, no raw HTML). Each citation card shows the document and page and opens the PDF through `getDocumentViewUrl` (same `can_view` check as the admin preview). Conversations are saved by the backend: the sidebar lists them (`getConversations`), opening one loads its turns (`getConversation`), and delete asks for confirmation first (`deleteConversation`). The first answer in a new chat returns the real `conversation_id`, which replaces the temporary one. Logout clears the token and all chat state. Export is disabled until `FEATURES.chatExport`.
+
 **Unfinished features.** No fake data. Flags in `src/config/features.js` mark what is planned; while a flag is `false` the UI shows `ComingSoonBadge` / `ComingSoonNotice` (`components/ui/ComingSoon.js`) and disables the control. Turn a flag on only when the backend exists.
 
 Shared UI pieces: `components/ui/{Badge,DepartmentBadge,IconButton,Pagination,ComingSoon,ThemeSelect}.js`.
@@ -214,9 +231,10 @@ Not set up yet. Recommended, in order of value:
 
 | Area | Issue |
 |---|---|
-| `app/layout.js` | Root metadata still "Create Next App" |
-| `EmployeeChat` | Real profile, accessible documents and live question answering (`/api/rag/ask`, `FEATURES.questionAnswering = true`). Chat history is kept in memory only (lost on refresh) |
-| `admin/auditLogs` | Shows admin changes only; query history needs the retrieval service |
+| `EmployeeChat` | Chat export, scope filter and file attachments are flagged off (`FEATURES`); answers are not streamed |
+| Legacy folder scan | `scanFolder` and the hidden folder form in `DocumentsManager` still point at `/api/documents/scan-and-ingest`, which the backend no longer has. Remove both, or keep the flag off |
+| Sync button | The whole sync runs in one request; with many documents it can be slow, and there is no progress indicator beyond "Syncing..." |
+| Config | No `frontend/.env.example` |
 | Document preview | Uses `can_view`, so an admin can only preview documents they may read (others show "Document not found."); documents registered without a stored file show the backend's "no stored file" message |
 | Auth | Tokens in Web Storage; Edit user modal cannot change email/password; theme preference is browser-only |
 | UI kit | Colours/shapes are tokenised, but screens still repeat button/card class strings; `ui/Button`, `Card` and `PageHeader` primitives are not extracted yet |

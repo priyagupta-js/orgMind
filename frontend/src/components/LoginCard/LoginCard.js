@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { loginUser } from "@/services/authService";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -71,10 +71,31 @@ export default function LoginCard() {
     }
   };
 
+  const handleEmailChange = (e) => {
+    setEmail(e.target.value);
+    if (errors.form || errors.email) {
+      setErrors((prev) => ({ ...prev, form: "", email: "" }));
+    }
+  };
+
+  const handlePasswordChange = (e) => {
+    setPassword(e.target.value);
+    if (errors.form || errors.password) {
+      setErrors((prev) => ({ ...prev, form: "", password: "" }));
+    }
+  };
+
+  useEffect(() => {
+  if (!errors.form) return;
+  const timer = setTimeout(() => {
+    setErrors((prev) => ({ ...prev, form: "" }));
+  }, 5000);
+  return () => clearTimeout(timer);
+}, [errors.form]);
+
   const inputBase =
     "block w-full rounded-control border bg-surface-2 py-3 pl-11 pr-4 text-sm text-ink placeholder:text-ink-3 outline-none transition focus:bg-surface focus:ring-4";
-  const inputOk =
-    "border-line focus:border-brand focus:ring-brand/25";
+  const inputOk = "border-line focus:border-brand focus:ring-brand/25";
   const inputErr = "border-danger/30 focus:border-danger focus:ring-danger/25";
 
   return (
@@ -109,9 +130,18 @@ export default function LoginCard() {
         {errors.form && (
           <div
             role="alert"
-            className="rounded-control border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger"
+            className="flex items-center justify-between rounded-control border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger"
           >
-            {errors.form}
+            <span>{errors.form}</span>
+            
+            <button
+              type="button"
+              onClick={() => setErrors((prev) => ({ ...prev, form: "" }))}
+              className="ml-2 font-bold text-danger hover:opacity-75"
+              aria-label="Dismiss error"
+            >
+              ✕
+            </button>
           </div>
         )}
 
@@ -142,7 +172,7 @@ export default function LoginCard() {
               type="email"
               autoComplete="username"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={handleEmailChange}
               placeholder="you@company.com"
               aria-invalid={!!errors.email}
               className={`${inputBase} ${errors.email ? inputErr : inputOk}`}
@@ -180,7 +210,7 @@ export default function LoginCard() {
               type={showPassword ? "text" : "password"}
               autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={handlePasswordChange}
               placeholder="Enter your password"
               aria-invalid={!!errors.password}
               className={`${inputBase} pr-12 ${errors.password ? inputErr : inputOk}`}
@@ -194,7 +224,7 @@ export default function LoginCard() {
               {showPassword ? (
                 <svg
                   viewBox="0 0 24 24"
-                  className="h-4.5 w-4.5" 
+                  className="h-4.5 w-4.5"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="1.8"
@@ -235,7 +265,7 @@ export default function LoginCard() {
         {/* Remember + forgot */}
         {/* for future use */}
         {/* <div className="flex items-center justify-between"> */}
-          {/* <label className="flex items-center gap-2 text-sm text-ink-2">
+        {/* <label className="flex items-center gap-2 text-sm text-ink-2">
             <input
               type="checkbox"
               checked={remember}
@@ -244,7 +274,7 @@ export default function LoginCard() {
             />
             Remember this device
           </label> */}
-          {/* <a
+        {/* <a
             href="/forgot-password"
             className="text-sm font-medium text-brand-text hover:text-brand-text focus:outline-none focus-visible:underline"
           >
@@ -285,7 +315,7 @@ export default function LoginCard() {
             </>
           ) : (
             <>
-              Sign in 
+              Sign in
               <svg
                 viewBox="0 0 24 24"
                 className="h-4 w-4"

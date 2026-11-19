@@ -9,7 +9,7 @@ def detect_intent(message : str):
         "good morning": "Good morning! How can I help you?",
         "good afternoon": "Good afternoon! How can I help you?",
         "good evening": "Good evening! How can I help you?",
-        "how are you": "I'm doing well! How can I help you today?",
+        "how are you?": "I'm doing well! How can I help you today?",
         "good night":"Adios Amigos 😎"
     }
 

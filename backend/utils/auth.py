@@ -59,6 +59,7 @@ def build_user_context(user: dict) -> UserContext:
         role_name=role["name"],
         clearance=role["clearance"],
         permissions=frozenset(role.get("permissions", [])),
+        project_ids=frozenset(user.get("project_ids") or []),
     )
 
 #-------------------------------------------------------------------------------------------------

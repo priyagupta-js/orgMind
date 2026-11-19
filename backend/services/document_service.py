@@ -25,6 +25,21 @@ logger = logging.getLogger(__name__)
 
 #-----------------------------------------------------------------------------------------------------------
 
+# The only directory tree this API is allowed to scan 
+# DOCUMENTS_ROOT = Path(
+#     os.getenv("DOCUMENTS_ROOT", "")
+# ).resolve()
+
+DOCUMENTS_ROOT_VALUE = os.getenv("DOCUMENTS_ROOT", "").strip()
+
+DOCUMENTS_ROOT = (
+    Path(DOCUMENTS_ROOT_VALUE).resolve()
+    if DOCUMENTS_ROOT_VALUE
+    else None
+)
+
+#-----------------------------------------------------------------------------------------------------------
+
 PUBLIC_FIELDS = {
     "_id": 0,
     "document_uuid": 1,
@@ -162,7 +177,6 @@ def delete_document(document_uuid: str, actor: UserContext):
 
 
 #-----------------------------------------------------------------------------------------------------------
-#helper function to remove the / from path and keep only the file name
 def _clean_filename(name) -> str:
     """Keep only the file's own name (no folders), without control characters, at most 200 chars."""
 
@@ -175,6 +189,7 @@ def _clean_filename(name) -> str:
 
     return base or "document.pdf"
 
+#-----------------------------------------------------------------------------------------------------------
 
 def _read_upload(file) -> bytes:
     """Read at most the size limit + 1 byte, so an oversized file is rejected without reading all of it."""
@@ -186,6 +201,7 @@ def _read_upload(file) -> bytes:
 
     return data
 
+#-----------------------------------------------------------------------------------------------------------
 
 def upload_document(file, actor: UserContext):
     """Store an uploaded PDF in the private R2 bucket, register it, then chunk and embed it."""
@@ -282,7 +298,8 @@ def get_document_view_url(document_uuid: str, ctx: UserContext):
     doc = documents_collection.find_one(
         {"document_uuid": document_uuid},
         {"_id": 0, "document_uuid": 1, "document_name": 1, "object_key": 1,
-         "classification": 1, "department_code": 1, "access": 1},
+         "classification": 1, "department_code": 1, "access": 1,
+         "project_gated": 1, "project_ids": 1, "project_exempt_roles": 1},
     )
 
     # Same answer for "does not exist" and "not allowed", so a refusal never confirms a document exists.
@@ -298,3 +315,5 @@ def get_document_view_url(document_uuid: str, ctx: UserContext):
     audit_service.record(ctx, "document.view", document_uuid)
 
     return {"url": url, "expires_in": storage_service.PRESIGNED_URL_TTL_SECONDS}
+
+#-----------------------------------------------------------------------------------------------------------
