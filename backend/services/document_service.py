@@ -1,9 +1,7 @@
 import logging
-import os
 import uuid
 
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import HTTPException
@@ -62,10 +60,10 @@ PUBLIC_FIELDS = {
 def list_documents(ctx: UserContext):
     """Return documents the caller may see. Managers see all metadata (never content) for governance."""
 
-    query = {} if ctx.has("documents.manage") else build_document_filter(ctx)
+    query = {} if ctx.has("documents.manage") else build_document_filter(ctx)#If the user has documents.manage, the query is {}, meaning all document metadata is retrieved.Otherwise, build_document_filter(ctx) constructs a query based on the user's access.
 
     return list(
-        documents_collection.find(query, PUBLIC_FIELDS).sort("document_name", 1)
+        documents_collection.find(query, PUBLIC_FIELDS).sort("document_name", 1) #sort the documents by name in ascending order before returning 
     )
 
 #-----------------------------------------------------------------------------------------------------------
@@ -80,6 +78,9 @@ def update_document_access(document_uuid: str, data: DocumentAccessUpdate, actor
 
     grants = data.access
 
+    #That means no invalid departments were found.
+    #it checks the frontend send deaprtment, role, and user codes against the database to ensure they are valid. 
+    #it uses set to differentate between the provided codes and the existing ones in the database
     unknown_departments = set(grants.departments) - {
         d["code"] for d in departments_collection.find({"code": {"$in": grants.departments}}, {"code": 1})
     }
@@ -93,6 +94,7 @@ def update_document_access(document_uuid: str, data: DocumentAccessUpdate, actor
     if unknown_departments or unknown_roles or unknown_users:
         raise HTTPException(status_code=422, detail="Access list contains unknown departments, roles or users.")
 
+    #later you record the old and new access information in the audit log.
     before = documents_collection.find_one({"document_uuid": document_uuid}, PUBLIC_FIELDS)
 
     if not before:
@@ -128,6 +130,7 @@ def update_document_access(document_uuid: str, data: DocumentAccessUpdate, actor
     except Exception:
         logger.exception("Graph access update failed for %s", document_uuid)
 
+    #update the audit log with the changes made to the document's access information.
     doc_name = before.get("document_name") or document_uuid
     audit_service.record(
         actor, "document.access.update", doc_name,
@@ -174,7 +177,6 @@ def delete_document(document_uuid: str, actor: UserContext):
 
 
 #-----------------------------------------------------------------------------------------------------------
-
 def _clean_filename(name) -> str:
     """Keep only the file's own name (no folders), without control characters, at most 200 chars."""
 
@@ -211,11 +213,11 @@ def upload_document(file, actor: UserContext):
     if not document_name.lower().endswith(".pdf"):
         raise HTTPException(status_code=415, detail="Only PDF files are supported.")
 
-    data = _read_upload(file)
+    data = _read_upload(file) #it stores binary data of the uploaded PDF file in the variable 
     pdf = read_pdf(data, extract_text=False)  # size, %PDF- header, readable, not password-protected
-    content_hash = sha256_hex(data)
+    content_hash = sha256_hex(data) #it applies the SHA-256 hash function to the binary data of the uploaded PDF file and returns the resulting hash value as a hexadecimal string. 
 
-    # Same bytes already registered (by an earlier upload, or by the legacy folder scan)?
+    # Same bytes already registered by an earlier upload?
     duplicate = documents_collection.find_one(
         {"$or": [{"content_hash": content_hash}, {"file_hash": content_hash}]},
         {"_id": 0, "document_name": 1},
@@ -231,7 +233,7 @@ def upload_document(file, actor: UserContext):
     object_key = storage_service.object_key_for(document_uuid)
     now = datetime.now(timezone.utc)
 
-    storage_service.put_pdf(object_key, data, content_hash)
+    storage_service.put_pdf(object_key, data, content_hash)#The original PDF is now stored in your private Cloudflare R2 bucket.
 
     document = {
         "document_uuid": document_uuid,
@@ -263,7 +265,6 @@ def upload_document(file, actor: UserContext):
             # Same content uploaded at the same moment by another request.
             raise HTTPException(status_code=409, detail="This PDF is already uploaded.") from exc
 
-        # Another unique index (for example an old one on `file_path`) rejected a record without that field.
         logger.error("Document insert blocked by a unique index: %s", (exc.details or {}).get("keyPattern"))
         raise HTTPException(status_code=500, detail="Could not register the document. Check the backend logs.") from exc
 

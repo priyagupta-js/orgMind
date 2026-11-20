@@ -56,6 +56,10 @@ uvicorn main:app --reload --port 8000
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | ✅ for uploads | Private Cloudflare R2 bucket holding uploaded PDFs. API token: *Object Read & Write*, scoped to this bucket. Keys stay on the backend |
 | `MAX_UPLOAD_MB` | | Per-PDF upload limit; default `25` (keep `MAX_UPLOAD_MB` in `frontend/src/services/documentService.js` in step) |
 | `PRESIGNED_URL_TTL_SECONDS` | | Lifetime of "view PDF" links; default `300` (R2 max 7 days) |
+<<<<<<< HEAD
+| `GROQ_API_KEY`, `GROQ_MODEL` | ✅ for answers | Groq LLM used by `/api/rag/ask` (model defaults to `openai/gpt-oss-120b`) |
+| `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_BASE_URL` | | Fallback LLM when Groq fails; the key is also used by `RERANK_PROVIDER=nvidia` |
+=======
 | `NEO4J_URI` | | Default `bolt://localhost:7687` |
 | `NEO4J_USERNAME` | | Default `neo4j` |
 | `NEO4J_PASSWORD` | ✅ | The app does not start without Neo4j (startup verifies the connection and creates constraints/indexes) |
@@ -63,6 +67,7 @@ uvicorn main:app --reload --port 8000
 | `DOCUMENTS_ROOT` | legacy | No longer used by any route (the folder-scan endpoints were removed). Old folder-scan documents are re-read from their `file_path` by `rag_service` |
 | `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_BASE_URL` | ✅ for answers | **Primary** LLM for `/api/rag/ask` (default model `nvidia/nemotron-3.5-super-vl-120b-a12b`, base URL `https://integrate.api.nvidia.com/v1`); the key is also used by `RERANK_PROVIDER=nvidia` |
 | `GROQ_API_KEY`, `GROQ_MODEL` | recommended | **Fallback** LLM when NVIDIA fails or returns an empty answer (model defaults to `openai/gpt-oss-120b`); also used for entity extraction at ingestion |
+>>>>>>> origin/development
 | `RERANK_PROVIDER` | | `local` (default, MiniLM cross-encoder on CPU), `nvidia` (hosted, falls back to local) or `none` |
 | `RERANK_CANDIDATES`, `RERANK_TOP_N` | | Chunks scored by the reranker (default `50`) and sent to the LLM (default `10`) |
 | `LOCAL_RERANK_MODEL` | | Default `cross-encoder/ms-marco-MiniLM-L-6-v2` |
@@ -329,7 +334,6 @@ A system prompt is not a defence. Document text is **data**: scan at ingestion (
 - Passwords: bcrypt, 72-byte cap enforced, never logged or returned.
 - Original PDFs live in a **private** R2 bucket (no public r2.dev URL, no custom domain). Only the backend holds the keys; the browser gets 5-minute presigned links, issued after `can_view`. Object keys are built from the UUID, never from the uploaded file name.
 - Uploads are validated on the server (size, `%PDF-` header, readable, not password-protected); the frontend check is UX only.
-- Legacy folder scans: file system access confined to `DOCUMENTS_ROOT` with resolved-path checks (symlink-safe).
 - CORS: explicit origin allow-list from config — no `*` with credentials.
 - Rate-limit login and chat endpoints before production.
 - The audit log contains user queries; treat it as **confidential** (restricted read access, retention policy).
