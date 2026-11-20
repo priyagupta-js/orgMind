@@ -34,10 +34,10 @@ logger = logging.getLogger(__name__)
 # Must exactly match the Atlas Vector Search index name.
 VECTOR_INDEX_NAME = "vector_index"
 
-# Maximum number of additional documents discovered through Neo4j.
+# Maximum number of additional documents discovered through Neo4j, to avoid too many searching unnecessarily
 MAX_GRAPH_DOCUMENTS = 10
 
-# Maximum number of chunks found through entity matching.
+# Maximum number of chunks found through entity matching. even though we are getting more than 15 entity still return only at most 15 chunks IDs which are loaded from mongodb with permission filtering.
 MAX_ENTITY_CHUNKS = 15
 
 # Entity candidates read from the full-text index before the whole-word check.
@@ -234,15 +234,17 @@ def _normalize_text(text: str) -> str:
 
 
 def _question_tokens(question: str) -> list:
-    """Distinct words of the question (letters/digits only), safe to put in a Lucene query."""
+    """This function is used to extract important words from user's question so neo4j can search for matching entity
+    Distinct words of the question (letters/digits only), safe to put in a Lucene query."""
     words = _normalize_text(question).split()
     return list(dict.fromkeys(word for word in words if len(word) >= 2))[:64]
 
 
 def _detect_entity_keys(session, question: str) -> list:
     """
+    Identifies entities mentioned in the question, such as employee names or project names.
+    
     Entity keys whose name appears in the question as whole words.
-
     The full-text index narrows the candidates; without it (older graph, index
     still building) every key is scanned as before. Keys shorter than 3
     characters are skipped (too many false matches).
