@@ -343,6 +343,7 @@ def sync_document_to_graph(document, chunk_records):
     if graph_data is None:
         graph_data = extract_from_chunks(chunk_records)
 
+    #MERGE checks whether a matching node exists. If it exists, it reuses it. Otherwise, it creates it.
     def write_graph(tx):
         document_access = get_access_fields(document)
 

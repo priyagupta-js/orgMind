@@ -1,13 +1,10 @@
 # Prepares a document for search: splits the text into chunks of 800 characters, turns each chunk into a vector, saves it in MongoDB, and copies the document’s access rules onto every chunk.
 
-import os
-import hashlib
 import logging
 
 from typing import Union
 from uuid import uuid4
 from datetime import datetime, timezone
-from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import HTTPException
@@ -27,9 +24,6 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-# Only used for documents registered by the legacy folder scan (they have `file_path`, not `object_key`).
-DOCUMENTS_ROOT = os.getenv("DOCUMENTS_ROOT")
-
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 150
 
@@ -46,7 +40,7 @@ def chunk_access_fields(document: dict) -> dict:
     fields = {
         "classification": document.get("classification", "restricted"),
         "department_code": document.get("department_code"),
-        "access": access,
+        "access": access, #access is a dictionary that contains the access permissions for the document. 
         "allowed_roles": access.get("roles", []),
         "allowed_departments": access.get("departments", []),
         "allowed_users": access.get("users", []),
@@ -63,65 +57,17 @@ def chunk_access_fields(document: dict) -> dict:
 
 #-------------------------------------------------------------------------------------------------------------
 
-def calculate_file_hash(file_path: str) -> str:
-    """Calculate a SHA-256 hash to detect file changes."""
-    sha256 = hashlib.sha256()
-
-    with open(file_path, "rb") as file:
-        for block in iter(lambda: file.read(8192), b""):
-            sha256.update(block)
-
-    return sha256.hexdigest()
-
-#-------------------------------------------------------------------------------------------------------------
-
-def validate_document_path(file_path: str) -> Path:
-    """Validate that the document exists and is a PDF."""
-    path = Path(file_path).expanduser().resolve()
-
-    if not path.exists():
-        raise HTTPException(
-            status_code=404,
-            detail="The document file was not found on the server.",
-        )
-
-    if not path.is_file():
-        raise HTTPException(
-            status_code=400,
-            detail="The provided path is not a file.",
-        )
-
-    if path.suffix.lower() != ".pdf":
-        raise HTTPException(
-            status_code=400,
-            detail="Only PDF documents are supported.",
-        )
-
-    return path
-
-#-------------------------------------------------------------------------------------------------------------
-
-def load_document_bytes(document: dict) -> tuple:
-    """Return (pdf_bytes, file_name) for a document.
-
-    Uploaded documents are read from the private R2 bucket (`object_key`), so re-ingesting never needs
-    a re-upload. Documents registered by the legacy folder scan are still read from `file_path`.
-    """
+def load_document_bytes(document: dict) -> tuple: #fetch the pdf from r2
+    """Return a document's bytes and file name from private R2 storage."""
 
     object_key = document.get("object_key")
 
     if object_key:
         return storage_service.get_pdf_bytes(object_key), document.get("document_name") or "document.pdf"
 
-    file_path = document.get("file_path")
-
-    if file_path:
-        path = validate_document_path(file_path)
-        return path.read_bytes(), path.name
-
     raise HTTPException(
         status_code=400,
-        detail="This document has no stored file. Upload it again.",
+        detail="This document has no R2 object. Upload it again.",
     )
 
 #-------------------------------------------------------------------------------------------------------------
@@ -182,24 +128,25 @@ def _mark_failed(document_uuid: str, reason: str) -> None:
 
 #-------------------------------------------------------------------------------------------------------------
 
-def ingest_document(document: Union[dict, str]):
+def ingest_document(document: Union[dict, str]): #it accepts either a document dictionary or a document UUID string as input. 
     """
+    it uses the document's UUID to retrieve
     Process a PDF document:
-    1. Load its bytes (R2 for uploaded documents, local disk for legacy folder-scan documents).
+    1. Load its bytes from private R2 storage.
     2. Check whether the content has changed.
     3. Split its text into chunks.
     4. Generate embeddings and save chunks in MongoDB.
     5. Synchronize the document and chunks with Neo4j.
     """
 
-    if isinstance(document, str):
+    if isinstance(document, str): #checks if the input is a string
         found = documents_collection.find_one({"document_uuid": document})
         if not found:
             raise HTTPException(
                 status_code=404,
                 detail=f"Document '{document}' was not found in the database.",
             )
-        document = dict(found)
+        document = dict(found) #convert the found document from the database into a dictionary format
 
     document_uuid = document.get("document_uuid")
 
@@ -215,14 +162,14 @@ def ingest_document(document: Union[dict, str]):
     )
 
     if existing_document:
-        document = {**document, **existing_document}
+        document = {**document, **existing_document}#It merges two dictionaries. checks the new document dictionary with the existing one from the database, giving priority to the existing document's
 
-    data, file_name = load_document_bytes(document)
-    file_hash = sha256_hex(data)
-    document["file_hash"] = file_hash
+    data, file_name = load_document_bytes(document) #fetches the PDF bytes and file name from private R2 storage 
+    file_hash = sha256_hex(data) #bytes of pdf are hashed using SHA-256
+    document["file_hash"] = file_hash #it checks the documet file hash with the existing one in the database 
 
     # Even if the file is unchanged, synchronize its existing MongoDB chunks to Neo4j.
-    if (
+    if (#Check whether ingestion is already completed
         existing_document
         and existing_document.get("file_hash") == file_hash
         and existing_document.get("status") == "completed"
@@ -257,7 +204,7 @@ def ingest_document(document: Union[dict, str]):
             length_function=len,
         )
 
-        # Page numbers are 1-based, as shown to users in citations.
+        # Page numbers are 1-based, create the langchain Document objects with metadata for each page.
         split_chunks = splitter.create_documents(
             content.pages,
             metadatas=[{"page": index + 1} for index in range(len(content.pages))],
@@ -268,6 +215,11 @@ def ingest_document(document: Union[dict, str]):
             for chunk in split_chunks
             if chunk.page_content.strip()
         ]
+        # pieces = [
+        #     ("Employees must follow company policies...", 1),
+        #     ("Leave applications must be submitted...", 1),
+        #     ("The HR department manages employee records...", 2)
+        # ]
 
         if not pieces:
             raise HTTPException(
@@ -276,13 +228,13 @@ def ingest_document(document: Union[dict, str]):
             )
 
         # One batched call is much faster than embedding chunk by chunk.
-        vectors = get_embedding().embed_documents([text for text, _ in pieces])
+        vectors = get_embedding().embed_documents([text for text, _ in pieces]) 
 
         access_fields = chunk_access_fields(document)
         created_at = datetime.now(timezone.utc)
         source_name = document.get("document_name") or file_name
 
-        chunk_records = [
+        chunk_records = [ #it is list comprehension that creates a list of dictionaries, where each dictionary represents a chunk of text extracted from the PDF document
             {
                 "chunk_uuid": str(uuid4()),
                 "document_uuid": document_uuid,
@@ -309,12 +261,12 @@ def ingest_document(document: Union[dict, str]):
                     "ingestion_error": None,
                     "updated_at": created_at,
                 },
-                "$setOnInsert": {
+                "$setOnInsert": { #These fields are set only if MongoDB creates a new document.
                     "document_uuid": document_uuid,
                     "created_at": created_at,
                 },
             },
-            upsert=True,
+            upsert=True, #If the document exists → update it.If the document doesn't exist → insert a new one.
         )
 
         # Replace the previous chunks only after extraction and embedding both succeeded.

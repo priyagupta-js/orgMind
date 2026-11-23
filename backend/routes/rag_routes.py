@@ -1,18 +1,9 @@
-import re
-
 from fastapi import APIRouter, Depends, HTTPException
 
 from models.rag_model import AskQuestionRequest
-from services import audit_service
-from services import chat_service
-from services import rerank_service
 from services.access.policy import UserContext
-from services.llm_service import generate_answer, is_abstention
-from services.retrieval_service import plan_retrieval, retrieve_graph_facts, retrieve_relevant_chunks
-from services.intent_service import detect_intent
+from services.company_brain_service import answer_question
 from utils.auth import get_current_user
-
-#-------------------------------------------------------------------------------------
 
 router = APIRouter(prefix="/api/rag", tags=["Company Brain RAG"])
 
@@ -83,150 +74,20 @@ def _no_answer(ctx: UserContext, request: AskQuestionRequest, question: str, aud
 
 
 @router.post("/ask")
-def ask_question(request: AskQuestionRequest, ctx: UserContext = Depends(get_current_user)):
-    """Answer from documents the caller may see. Permissions are applied inside the retrieval query."""
+def ask_question(
+    request: AskQuestionRequest,
+    ctx: UserContext = Depends(get_current_user),
+):
+    """Answer from documents the authenticated user may access."""
 
-    question = request.question.strip()
-
-    if not question:
-        raise HTTPException(status_code=422, detail="Question cannot be empty.")
-
-    # Checked up front so a foreign or unknown conversation costs no retrieval or LLM call.
-    if request.conversation_id is not None and not chat_service.conversation_belongs_to(
-        request.conversation_id, ctx.user_uuid
-    ):
-        raise HTTPException(status_code=404, detail="Conversation not found")
-
-    #-------------------------------------------------------
-    # Intent detection: Handle greetings without RAG
-    #-------------------------------------------------------
-    intent, direct_response = detect_intent(question)
-
-    if intent == "greeting":
-        conv_id, num = chat_service.save_chat_turn(
-            user_uuid=ctx.user_uuid,
+    try:
+        return answer_question(
+            ctx=ctx,
+            question=request.question,
             conversation_id=request.conversation_id,
-            question=question,
-            answer=direct_response,
-            sources=[]
+            use_conversation_history=True,
+            persist_chat=True,
+            audit_action="rag.ask",
         )
-
-        return {
-            "answer": direct_response,
-            "sources": [],
-            "conversation_id": conv_id,
-            "num": num
-        }
-    
-    #-------------------------------------------------------
-    # Existing RAG pipeline
-    #-------------------------------------------------------
-    plan, chunks, facts = _retrieve(question, ctx)
-
-    # Follow-up fallback: a short follow-up ("how many days carry over?") has no topic of its own.
-    # Only when the question alone would be refused, retry once with the conversation's last
-    # questions in front of it. Standalone questions never reach this, so they behave as before.
-    # Permissions are unchanged: the retry goes through the same filtered retrieval.
-    llm_question = question
-    history = []
-
-    if request.conversation_id is not None and _is_weak(chunks, facts):
-        history = chat_service.get_recent_user_questions(
-            request.conversation_id, ctx.user_uuid, limit=HISTORY_QUESTIONS
-        )
-
-        if history:
-            retry = _retrieve(" ".join(history + [question]), ctx)
-
-            if not _is_weak(retry[1], retry[2]):
-                plan, chunks, facts = retry
-                llm_question = (
-                    "Earlier questions in this conversation (context only):\n"
-                    + "\n".join(f"- {q}" for q in history)
-                    + f"\n\nCurrent question: {question}"
-                )
-            else:
-                history = []
-
-    # Same text for "nothing exists" and "nothing you may see": a refusal must not reveal which it is.
-    if not chunks and not facts:
-        return _no_answer(ctx, request, question, {"question": question, "chunks": 0, "route": plan.name})
-
-    rerank_details = rerank_service.audit_summary(chunks)
-
-    # The reranker judged even the best permitted chunk irrelevant (and the graph had no
-    # relation for the named entities): abstain with the same text.
-    if not facts and rerank_service.is_low_confidence(chunks):
-        return _no_answer(ctx, request, question, {
-            "question": question,
-            "chunks": len(chunks),
-            "route": plan.name,
-            "abstained": "low_rerank_score",
-            "rerank": rerank_details,
-        })
-
-    context_parts = [
-        f"Source: {chunk.get('source', 'Unknown document')}\n"
-        f"Page: {chunk.get('page')}\n"
-        f"Content:\n{chunk.get('text', '')}"
-        for chunk in chunks
-    ]
-
-    if facts:
-        context_parts.append(
-            "Knowledge-graph facts (each extracted from the cited document page):\n"
-            + "\n".join(
-                f"- {f['subject']} {f['relation']} {f['object']} "
-                f"(Source: {f['source']}, Page: {f['page']})"
-                for f in facts
-            )
-        )
-
-    context = "\n\n---\n\n".join(context_parts)
-
-    answer = generate_answer(question=llm_question, context=context)
-    abstained = is_abstention(answer)
-
-    # One entry per (document, page) actually retrieved: chunks first, then fact evidence.
-    # An answer that declines to answer cites nothing: the documents did not support it.
-    sources = [] if abstained else list({
-        (c.get("document_uuid"), c.get("page")): {
-            "source": c.get("source", "Unknown document"),
-            "page": c.get("page"),
-            "document_uuid": c.get("document_uuid"),
-        }
-        for c in chunks + facts
-    }.values())
-
-    # Show only the documents the answer actually cites, not every retrieved chunk.
-    sources = _cited_in_answer(sources, answer)
-
-    audit_after = {
-        "question": question,
-        "chunks": len(chunks),
-        "route": plan.name,
-        "graph_facts": len(facts),
-        "documents": sorted({s["document_uuid"] for s in sources if s["document_uuid"]}),
-    }
-    if history:
-        audit_after["history_questions"] = len(history)
-    if abstained:
-        audit_after["abstained"] = "llm"
-    if rerank_details:
-        audit_after["rerank"] = rerank_details
-
-    audit_service.record(ctx, "rag.ask", question, after=audit_after)
-
-    conv_id, num = chat_service.save_chat_turn(
-        user_uuid=ctx.user_uuid,
-        conversation_id=request.conversation_id,
-        question=question,
-        answer=answer,
-        sources=sources
-    )
-    return {
-        "answer": answer,
-        "sources": sources,
-        "conversation_id": conv_id,
-        "num": num
-    }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

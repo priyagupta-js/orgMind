@@ -5,7 +5,6 @@ from models.document_model import (
     DocumentResponse,
     DocumentUploadResponse,
     DocumentViewUrlResponse,
-    FolderScanRequest,
 )
 from services.access.policy import UserContext
 from services.document_service import (
@@ -22,7 +21,7 @@ from utils.auth import get_current_user, require_permission
 
 router = APIRouter(
     prefix="/api/documents",
-    tags=["Document Management"]
+    tags=["Document Management"] #It groups these endpoints under the heading Document Management in FastAPI Swagger documentation.
 )
 
 #----------------------------------------------------------------------------------------------------------------

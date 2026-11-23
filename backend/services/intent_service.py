@@ -4,6 +4,9 @@ def detect_intent(message : str):
 
     greetings = {
         "hi": "Hello! How can I help you today?",
+        "hii": "Hello! How can I help you today?",
+        "hiii": "Hello! How can I help you today?",
+        "wake up" : "At your Service...",
         "hello": "Hi! How can I assist you?",
         "hey": "Hey! How can I help you?",
         "good morning": "Good morning! How can I help you?",
