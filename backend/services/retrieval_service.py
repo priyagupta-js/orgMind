@@ -13,7 +13,7 @@ import re
 from collections import defaultdict
 
 from fastapi import HTTPException
-from flask import ctx
+# from flask import ctx
 
 from services.masking import mask_chunks_for_user, mask_facts_for_user
 

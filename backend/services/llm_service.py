@@ -63,6 +63,13 @@ Follow these rules strictly:
      end, which part the accessible documents do not cover. Do not start
      a partial answer with the refusal sentence above; use that sentence
      only when no part of the question can be answered.
+    - Redaction tokens in the context are evidence, not missing context.
+     When a requested sensitive value is represented by a token such as
+     `[REDACTED_BANK_ACCOUNT]`, return the field label and that exact token
+     (for example, `Bank account number: [REDACTED_BANK_ACCOUNT]`) with its
+     citation. Do not refuse, say the value is unavailable, or attempt to
+     infer the original value. The token means the document is accessible
+     but the user's permissions do not allow the underlying value.
 
 2. Grounding & Truthfulness:
    - Answer using only the provided retrieved context.
