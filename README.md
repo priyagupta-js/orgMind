@@ -61,7 +61,7 @@ You should see `Neo4j connected and graph constraints initialized.` in the log.
 ```bash
 cd frontend
 npm ci
-npm run dev                 # http://localhost:3000
+npm run dev               # http://localhost:3000
 ```
 
 API docs: http://127.0.0.1:8000/docs
