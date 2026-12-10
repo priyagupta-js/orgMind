@@ -115,7 +115,7 @@ async def lifespan(app: FastAPI):
 #------------------------------------------------------------------------------------------------
 
 app = FastAPI(
-    title="Company Brain API",
+    title="OrgMind API",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -148,4 +148,4 @@ app.add_middleware(
 
 @app.get("/")
 def home():
-    return {"message": "Company Brain API is running"}
+    return {"message": "OrgMind API is running"}

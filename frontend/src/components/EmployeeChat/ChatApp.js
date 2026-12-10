@@ -321,7 +321,7 @@ export default function ChatApp() {
         lines.push(`**${employeeName}:** ${message.text}`, "");
       } else {
         lines.push(
-          `**The Company Brain:** ${message.paragraphs
+          `**OrgMind:** ${message.paragraphs
             .join("\n\n")
             .replace(/\[\[|\]\]/g, "")}`,
           "",
@@ -440,7 +440,7 @@ export default function ChatApp() {
           </div>
 
           <span className="text-lg font-bold tracking-tight">
-            The Company Brain
+            OrgMind
           </span>
 
           <span className="hidden rounded-full border border-brand/30 bg-brand-tint px-3 py-1 text-micro font-medium text-brand-text sm:inline">
@@ -579,7 +579,7 @@ export default function ChatApp() {
                 </div>
 
                 <h2 className="mt-5 text-xl font-semibold text-ink">
-                  Ask The Company Brain
+                  Ask OrgMind
                 </h2>
 
                 {/* <p className="mt-1.5 text-sm text-ink-3">
@@ -710,7 +710,7 @@ export default function ChatApp() {
             </form>
 
             {/* <p className="mt-2.5 text-center text-micro text-ink-3">
-              The Company Brain uses secure Retrieval-Augmented Generation with
+              OrgMind uses secure Retrieval-Augmented Generation with
               strict RBAC permissioning.
             </p> */}
           </div>
@@ -745,7 +745,7 @@ export default function ChatApp() {
 
             {/* Modal Description */}
             <p className="mt-2 text-center text-sm leading-6 text-ink-3">
-              Are you sure you want to sign out of The Company Brain? You will
+              Are you sure you want to sign out of OrgMind? You will
               need to log in again to access your account.
             </p>
 

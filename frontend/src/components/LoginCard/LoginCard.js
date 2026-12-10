@@ -119,7 +119,7 @@ export default function LoginCard() {
           </svg>
         </div>
         <h1 className="mt-6 text-2xl font-bold tracking-tight text-ink">
-          The Company Brain
+          OrgMind
         </h1>
         {/* <p className="mt-1.5 text-sm text-ink-3">
           Enterprise Knowledge Retrieval &amp; RAG System

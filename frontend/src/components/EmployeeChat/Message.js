@@ -182,7 +182,7 @@ export function AssistantMessage({ message }) {
 
 export function TypingMessage() {
   return (
-    <div className="flex items-start gap-3" role="status" aria-label="The Company Brain is searching">
+    <div className="flex items-start gap-3" role="status" aria-label="OrgMind is searching">
       <BotAvatar />
       <div className="flex items-center gap-1.5 rounded-card rounded-tl-md border border-line bg-surface px-5 py-4 shadow-card">
         <span className="h-2 w-2 animate-bounce rounded-full bg-line-strong anim-delay-1" />

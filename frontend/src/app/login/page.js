@@ -1,7 +1,7 @@
 import LoginCard from "@/components/LoginCard/LoginCard";
 
 export const metadata = {
-  title: "Sign in | The Company Brain",
+  title: "Sign in | OrgMind",
 };
 
 export default function LoginPage() {

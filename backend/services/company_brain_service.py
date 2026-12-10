@@ -1,4 +1,4 @@
-"""Shared, permission-aware Company Brain question-answering workflow."""
+"""Shared, permission-aware OrgMind question-answering workflow."""
 
 import re
 from typing import Any
@@ -216,7 +216,7 @@ def answer_question(
     if not cleaned_question:
         raise ValueError("Question cannot be empty.")
 
-    # Only website chat currently uses Company Brain conversation history.
+    # Only website chat currently uses OrgMind conversation history.
     if conversation_id is not None and persist_chat:
         if not chat_service.conversation_belongs_to(conversation_id, ctx.user_uuid):
             raise HTTPException(status_code=404, detail="Conversation not found")

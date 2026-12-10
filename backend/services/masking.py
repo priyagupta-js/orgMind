@@ -1,4 +1,4 @@
-"""Permission-aware masking for Company Brain evidence and answers."""
+"""Permission-aware masking for OrgMind evidence and answers."""
 
 import re
 

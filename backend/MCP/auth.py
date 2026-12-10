@@ -1,4 +1,4 @@
-"""JWT verification for Company Brain MCP requests."""
+"""JWT verification for OrgMind MCP requests."""
 
 from fastapi import HTTPException
 from mcp.server.auth.provider import AccessToken
@@ -8,7 +8,7 @@ from utils.auth import build_user_context, verify_access_token
 
 
 class CompanyBrainTokenVerifier:
-    """Verify the existing Company Brain JWT on every MCP request."""
+    """Verify the existing OrgMind JWT on every MCP request."""
 
     async def verify_token(self, token: str) -> AccessToken | None:
         payload = verify_access_token(token)

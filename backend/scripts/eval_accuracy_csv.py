@@ -1,4 +1,4 @@
-"""Accuracy test for Company Brain: every CSV question is asked AS ITS OWN USER through the real HTTP API.
+"""Accuracy test for OrgMind: every CSV question is asked AS ITS OWN USER through the real HTTP API.
 
 For each row the script logs in with that row's email/password, asks the question at /api/rag/ask,
 and grades the answer against the expected answer. It checks three things:
@@ -717,7 +717,7 @@ def main():
     except ApiError as exc:
         raise SystemExit(f"{RED}{exc}{RESET}")
 
-    print(f"{BOLD}Company Brain accuracy test{RESET}  backend {base_url}  |  {len(items)} questions"
+    print(f"{BOLD}OrgMind accuracy test{RESET}  backend {base_url}  |  {len(items)} questions"
           f"  |  judge {'ON' if args.judge else 'off'}"
           f"  |  leak check {'ON' if docs else 'off (manifest/users.csv not found)'}\n" + "=" * 82)
 

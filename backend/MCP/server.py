@@ -1,14 +1,14 @@
-"""Company Brain MCP server configuration."""
+"""OrgMind MCP server configuration."""
 from MCP.auth import CompanyBrainTokenVerifier
 from mcp.server.fastmcp import FastMCP
 from MCP.tool import register_tools
 from mcp.server.auth.settings import AuthSettings #inbuilt auth settings for mcp
 
 mcp = FastMCP(
-    name="Company Brain",
+    name="OrgMind",
     instructions=(
         "Use the available tools to answer questions only from the "
-        "authenticated user's permitted Company Brain documents. "
+        "authenticated user's permitted OrgMind documents. "
         "Always return citations when evidence is available."
     ),
     auth=AuthSettings(

@@ -1,4 +1,4 @@
-"""Read-only MCP tools for Company Brain."""
+"""Read-only MCP tools for OrgMind."""
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.fastmcp import FastMCP
@@ -9,7 +9,7 @@ from utils.auth import build_user_context
 
 
 def _get_authenticated_user_context():
-    """Load the current active Company Brain user from the verified MCP token."""
+    """Load the current active OrgMind user from the verified MCP token."""
 
     access_token = get_access_token()
 
@@ -28,18 +28,18 @@ def _get_authenticated_user_context():
 
 
 def register_tools(mcp: FastMCP) -> None:
-    """Register Company Brain's read-only MCP tools."""
+    """Register OrgMind's read-only MCP tools."""
 
     @mcp.tool(
         name="ask_company_brain",
         description=(
-            "Answer a Company Brain question using only documents that the "
+            "Answer an OrgMind question using only documents that the "
             "authenticated employee is currently permitted to access. "
             "Returns citations when evidence supports the answer."
         ),
     )
     def ask_company_brain(question: str) -> dict:
-        """Answer a question from permitted Company Brain evidence only."""
+        """Answer a question from permitted OrgMind evidence only."""
 
         ctx = _get_authenticated_user_context()
 

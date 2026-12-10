@@ -1,7 +1,7 @@
 import DocumentsManager from "@/components/admin/documents/DocumentsManager";
  
 export const metadata = {
-  title: "Documents | The Company Brain",
+  title: "Documents | OrgMind",
 };
  
 export default function AdminDocumentsPage() {

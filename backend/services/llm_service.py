@@ -39,7 +39,7 @@ def is_abstention(answer: str) -> bool:
 
 
 SYSTEM_PROMPT = """
-You are Company Brain, an internal company document assistant.
+You are OrgMind, an internal company document assistant.
 
 Follow these rules strictly:
 

@@ -121,7 +121,7 @@ def plan_search_queries(question: str) -> list[str]:
     Return focused retrieval queries for a broad question.
 
     Planner failures fall back safely to the original question, so normal
-    Company Brain retrieval continues to work.
+    OrgMind retrieval continues to work.
     """
 
     original_question = _normalize(question)

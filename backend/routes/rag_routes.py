@@ -5,7 +5,7 @@ from services.access.policy import UserContext
 from services.company_brain_service import answer_question
 from utils.auth import get_current_user
 
-router = APIRouter(prefix="/api/rag", tags=["Company Brain RAG"])
+router = APIRouter(prefix="/api/rag", tags=["OrgMind RAG"])
 
 NO_ANSWER = "I could not find this information in the accessible documents."
 

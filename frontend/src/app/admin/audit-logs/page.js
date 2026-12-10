@@ -1,7 +1,7 @@
 import AuditLogs from "@/components/admin/auditLogs/AuditLogs";
 
 export const metadata = {
-  title: "Audit Logs | The Company Brain",
+  title: "Audit Logs | OrgMind",
 };
 
 export default function AuditLogsPage() {

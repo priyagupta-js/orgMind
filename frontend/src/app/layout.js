@@ -4,7 +4,7 @@ import "./globals.css";
 import { DEFAULT_THEME } from "@/config/theme";
 
 export const metadata = {
-  title: "The Company Brain",
+  title: "OrgMind",
   description: "Secure, permission-aware answers from your company's documents.",
 };
 

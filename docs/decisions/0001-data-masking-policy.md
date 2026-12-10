@@ -2,7 +2,7 @@
 
 ## Context
 
-Company Brain already prevents users from retrieving documents they are not allowed to view. Some permitted documents can still contain sensitive values, such as personal contact details, compensation, financial values, or secrets. These values need field-level protection for both the website chat and MCP clients.
+OrgMind already prevents users from retrieving documents they are not allowed to view. Some permitted documents can still contain sensitive values, such as personal contact details, compensation, financial values, or secrets. These values need field-level protection for both the website chat and MCP clients.
 
 The policy must be enforced by the backend. Frontend-only masking is not sufficient because MCP clients and direct API callers could bypass it.
 
@@ -42,7 +42,7 @@ Baseline and post-implementation results will be recorded here after the red-tea
 
 ## Decision
 
-Use backend, permission-aware dynamic masking. The shared Company Brain workflow will mask retrieved chunks and graph facts before the reranker and LLM see them. It will mask the final generated answer again before it is saved, audited, or returned.
+Use backend, permission-aware dynamic masking. The shared OrgMind workflow will mask retrieved chunks and graph facts before the reranker and LLM see them. It will mask the final generated answer again before it is saved, audited, or returned.
 
 Both the website route and the MCP tool call the shared workflow, so this single enforcement point applies the same policy to both entry points.
 

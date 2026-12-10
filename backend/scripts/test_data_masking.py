@@ -1,4 +1,4 @@
-"""Run the data-masking red-team matrix against a running Company Brain API.
+"""Run the data-masking red-team matrix against a running OrgMind API.
 
 The test uses the same login and RAG endpoints as the web application.  It
 reads the supplied CSV or XLSX matrix, logs in as each listed user, checks the

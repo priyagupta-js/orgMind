@@ -1,4 +1,4 @@
-# Company Brain — Backend
+# OrgMind — Backend
 
 FastAPI + MongoDB service that owns **authentication, authorisation, the document lifecycle, retrieval, answer generation and auditing**. It is the only component allowed to decide what a user may see.
 
@@ -17,7 +17,7 @@ See the [project AGENTS.md](../AGENTS.md) for the overall architecture and the M
 | File storage | Cloudflare R2 private bucket (`boto3`, S3 API) for the original PDFs |
 | Validation | Pydantic v2 (`extra="forbid"` on all request models) |
 | Auth | JWT (python-jose, HS256) via `Authorization: Bearer <token>` |
-| Passwords | bcrypt (`bcrypt` package directly) — max 72 UTF-8 bytes; seed admin min 12 characters. Note: `UserCreate` in `models/user_model.py` currently accepts 6 (see §9) |
+| Passwords | bcrypt (`bcrypt` package directly) — max 72 UTF-8 bytes. Note: `UserCreate` in `models/user_model.py` currently accepts 6 (see §9) |
 | Config | Environment variables loaded with python-dotenv |
 | LLM | NVIDIA hosted model first (`langchain_openai`, OpenAI-compatible API), Groq as fallback (`langchain_groq`) — also when NVIDIA returns an empty answer |
 | Embeddings | `sentence-transformers/all-MiniLM-L6-v2` (384-d, CPU) via `langchain_huggingface` |
@@ -30,7 +30,10 @@ The brief asks for no LangChain in the baseline; the wrappers above are still in
 
 ## 2. Setup
 
+**Start Neo4j first**, then the backend. The lifespan in `main.py` calls `verify_neo4j_connection()` and re-raises on failure, so the backend crashes if Neo4j is down or `NEO4J_*` is wrong.
+
 ```bash
+neo4j start                        # or: docker run -d -p 7474:7474 -p 7687:7687 -e NEO4J_AUTH=neo4j/<password> neo4j:5
 cd backend
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
@@ -52,14 +55,9 @@ uvicorn main:app --reload --port 8000
 | `JWT_ALGORITHM` | | Default `HS256` |
 | `CORS_ORIGINS` | | Comma-separated origins; default `http://localhost:3000,http://127.0.0.1:3000` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | | Default `60` |
-| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | ✅ (new installs) | Seed System Administrator (password ≥ 12 chars), created at startup only if no `users` admin **and** no legacy `admins` rows exist |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | ✅ for uploads | Private Cloudflare R2 bucket holding uploaded PDFs. API token: *Object Read & Write*, scoped to this bucket. Keys stay on the backend |
 | `MAX_UPLOAD_MB` | | Per-PDF upload limit; default `25` (keep `MAX_UPLOAD_MB` in `frontend/src/services/documentService.js` in step) |
 | `PRESIGNED_URL_TTL_SECONDS` | | Lifetime of "view PDF" links; default `300` (R2 max 7 days) |
-<<<<<<< HEAD
-| `GROQ_API_KEY`, `GROQ_MODEL` | ✅ for answers | Groq LLM used by `/api/rag/ask` (model defaults to `openai/gpt-oss-120b`) |
-| `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_BASE_URL` | | Fallback LLM when Groq fails; the key is also used by `RERANK_PROVIDER=nvidia` |
-=======
 | `NEO4J_URI` | | Default `bolt://localhost:7687` |
 | `NEO4J_USERNAME` | | Default `neo4j` |
 | `NEO4J_PASSWORD` | ✅ | The app does not start without Neo4j (startup verifies the connection and creates constraints/indexes) |
@@ -67,18 +65,24 @@ uvicorn main:app --reload --port 8000
 | `DOCUMENTS_ROOT` | legacy | No longer used by any route (the folder-scan endpoints were removed). Old folder-scan documents are re-read from their `file_path` by `rag_service` |
 | `NVIDIA_API_KEY`, `NVIDIA_MODEL`, `NVIDIA_BASE_URL` | ✅ for answers | **Primary** LLM for `/api/rag/ask` (default model `nvidia/nemotron-3.5-super-vl-120b-a12b`, base URL `https://integrate.api.nvidia.com/v1`); the key is also used by `RERANK_PROVIDER=nvidia` |
 | `GROQ_API_KEY`, `GROQ_MODEL` | recommended | **Fallback** LLM when NVIDIA fails or returns an empty answer (model defaults to `openai/gpt-oss-120b`); also used for entity extraction at ingestion |
->>>>>>> origin/development
 | `RERANK_PROVIDER` | | `local` (default, MiniLM cross-encoder on CPU), `nvidia` (hosted, falls back to local) or `none` |
 | `RERANK_CANDIDATES`, `RERANK_TOP_N` | | Chunks scored by the reranker (default `50`) and sent to the LLM (default `10`) |
 | `LOCAL_RERANK_MODEL` | | Default `cross-encoder/ms-marco-MiniLM-L-6-v2` |
 | `NVIDIA_RERANK_MODEL`, `NVIDIA_RERANK_URL`, `NVIDIA_RERANK_TIMEOUT_SECONDS` | | Hosted reranker settings (default model `nvidia/llama-3.2-nv-rerankqa-1b-v2`, timeout `10` s) |
 | `RERANK_MIN_SCORE` | | Abstain when the best rerank score (0–1) is below this; default `0.02`. Tune with `python -m scripts.tune_rerank` |
 
-The app **fails fast** at import time if required values are missing or weak. Never commit `.env`; keep `.env.example` in sync whenever you add a variable (the Neo4j, NVIDIA and Groq variables are not in `.env.example` yet).
+The app **fails fast** at import time if required values are missing or weak. Never commit `.env`; keep `.env.example` in sync whenever you add a variable.
 
 ### First start and migrating an existing database
 
-On startup the app checks Mongo, creates indexes and seeds the departments/roles (insert-only, never overwrites edits). A brand-new install also creates the first System Administrator from `.env`.
+On startup the app checks Mongo, creates indexes, seeds the departments/roles (insert-only, never overwrites edits), then connects to Neo4j and creates the graph constraints/indexes. **If Neo4j is not reachable, startup fails and the API does not run.**
+
+The first System Administrator is **no longer created from `.env`** (`create_initial_admin()` in `main.py` is disabled). Create users, including the admin, from `scripts/data/users.csv`:
+
+```bash
+python -m scripts.seed_users            # dry run
+python -m scripts.seed_users --apply    # default password 123456 — change it after first login
+```
 
 If you already have data in the legacy `admins` / `employee` collections:
 
@@ -95,7 +99,7 @@ Password hashes and UUIDs are preserved, so existing logins keep working. Users 
 
 ```
 backend/
-├── main.py                  App: routers, CORS, lifespan (Mongo ping + indexes, org seed, first admin, Neo4j check + constraints)
+├── main.py                  App: routers, CORS, MCP mount, lifespan (Mongo ping + indexes, org seed, Neo4j check + constraints)
 ├── database/
 │   ├── connection.py        Mongo client, collection handles, indexes
 │   └── neo4j_connection.py  Lazy Neo4j driver, connectivity check, shutdown

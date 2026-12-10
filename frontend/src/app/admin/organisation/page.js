@@ -1,7 +1,7 @@
 import OrganisationManager from "@/components/admin/organisation/OrganisationManager";
 
 export const metadata = {
-  title: "Organisation | The Company Brain",
+  title: "Organisation | OrgMind",
 };
 
 export default function AdminOrganisationPage() {

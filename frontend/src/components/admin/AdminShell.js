@@ -88,7 +88,7 @@ export default function AdminShell({ children }) {
             <BrainIcon className="h-5 w-5" />
           </div>
           <span className="text-lg font-bold tracking-tight">
-            The Company Brain
+            OrgMind
           </span>
           <span className="hidden rounded-full border border-brand/30 bg-brand-tint px-3 py-1 text-micro font-medium text-brand-text sm:inline">
             Administration
@@ -198,7 +198,7 @@ export default function AdminShell({ children }) {
 
             {/* Description */}
             <p className="mt-2 text-center text-sm leading-6 text-ink-3">
-              Are you sure you want to sign out of the Company Brain Admin
+              Are you sure you want to sign out of the OrgMind Admin
               Security Control Center?
             </p>
 

@@ -1,7 +1,7 @@
 import UsersManager from "@/components/admin/users/UsersManager";
 
 export const metadata = {
-  title: "Users | The Company Brain",
+  title: "Users | OrgMind",
 };
 
 export default function AdminUsersPage() {

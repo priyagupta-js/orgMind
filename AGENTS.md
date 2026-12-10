@@ -1,8 +1,10 @@
-# The Company Brain
+# OrgMind
+
+> Formerly **The Company Brain** — same project, renamed.
 
 A permission-aware, trust-aware question-answering system over a company's internal documents.
 
-Unlike a naive "company chatbot", the Company Brain:
+Unlike a naive "company chatbot", OrgMind:
 
 - **connects facts across documents** (vector index + knowledge graph), including company-wide summary questions
 - **never leaks** — answers are built only from evidence the asking user is allowed to see
@@ -11,7 +13,7 @@ Unlike a naive "company chatbot", the Company Brain:
 
 > Source of requirements: [`Documents/The Company Brain Assignment Brief.pdf`](Documents/) and
 > [`Documents/The Company Brain Detailed Assignment.pdf`](Documents/). Read those first; this file
-> describes how the repository implements them.
+> describes how the repository implements them. (The PDFs keep the project's original name.)
 
 | Part | Doc |
 |------|-----|
@@ -28,21 +30,24 @@ Unlike a naive "company chatbot", the Company Brain:
 │  - Login             │                                     │  - Auth & RBAC/ABAC      │
 │  - Admin portal      │                                     │  - Document lifecycle    │
 │  - Employee chat     │                                     │  - Retrieval + answering │
-└──────────────────────┘                                     │  - Audit log             │
-                                                             └────────────┬─────────────┘
-         ┌──────────────────────┐                                         │
-         │  MCP client (other   │ ── MCP (same auth + same rules) ───────▶│
-         │  AI assistants)      │                                         ▼
-         └──────────────────────┘                             ┌──────────────────────────┐
-                                                              │ MongoDB                  │
-                                                              │ users, documents, chunks │
-                                                              │ (vectors), entities,     │
-                                                              │ edges, summaries,        │
-                                                              │ audit_log, eval_runs     │
-                                                              └──────────────────────────┘
-                                                                          │
-                                                              LLM + embedding API (raw calls)
+└──────────────────────┘                                     │  - Data masking          │
+                                                             │  - Audit log             │
+┌──────────────────────┐                                     │  - MCP server (/mcp)     │
+│  MCP client (other   │ ── MCP (same auth + same rules) ──▶ │                          │
+│  AI assistants)      │                                     └────────────┬─────────────┘
+└──────────────────────┘                                                  │
+          ┌──────────────────────┬────────────────────────┬───────────────┴──────────┐
+          ▼                      ▼                        ▼                          ▼
+┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐ ┌──────────────────────┐
+│ MongoDB (Atlas)      │ │ Neo4j                │ │ Cloudflare R2        │ │ LLM + rerank APIs    │
+│ users, org, docs,    │ │ knowledge graph:     │ │ private bucket:      │ │ NVIDIA (primary),    │
+│ chunks + vectors     │ │ documents, chunks,   │ │ original PDFs,       │ │ Groq (fallback);     │
+│ ($vectorSearch),     │ │ topics, entities,    │ │ presigned view links │ │ embeddings + local   │
+│ chats, audit_log     │ │ relations (+ access) │ │                      │ │ reranker run on CPU  │
+└──────────────────────┘ └──────────────────────┘ └──────────────────────┘ └──────────────────────┘
 ```
+
+Every chunk in MongoDB and every node in Neo4j carries a copy of its document's access fields, so both stores are filtered by the same permission rule. **Neo4j is required at startup**: the backend verifies the connection and creates graph constraints in its lifespan, and refuses to start if Neo4j is down.
 
 ### Write path — document → knowledge
 
@@ -87,7 +92,7 @@ These apply to every PR. A change that breaks one of them is rejected regardless
 ## 3. Repository layout
 
 ```
-company_brain/
+orgMind/
 ├── backend/            FastAPI service (see backend/AGENTS.md)
 ├── frontend/           Next.js app (see frontend/AGENTS.md)
 ├── Documents/          Assignment brief + detailed assignment (requirements)
@@ -112,10 +117,17 @@ Planned top-level folders as the project grows:
 
 ## 4. Quick start (local development)
 
-**Prerequisites:** Python 3.11+, Node.js 20+, MongoDB 7+ (local or Atlas; Atlas is required for `$vectorSearch`).
+**Prerequisites:** Python 3.11+, Node.js 20+, MongoDB 7+ (local or Atlas; Atlas is required for `$vectorSearch`), Neo4j 5.
+
+**Start order: Neo4j → backend → frontend.** If Neo4j is not running, the backend stops at startup with a Neo4j error.
 
 ```bash
-# 1. Backend
+# 1. Neo4j (local install; or Docker: docker run -d -p 7474:7474 -p 7687:7687 -e NEO4J_AUTH=neo4j/<password> neo4j:5)
+neo4j start
+```
+
+```bash
+# 2. Backend
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -124,7 +136,7 @@ uvicorn main:app --reload --port 8000
 ```
 
 ```bash
-# 2. Frontend (new terminal)
+# 3. Frontend (new terminal)
 cd frontend
 npm ci
 npm run dev                 # http://localhost:3000
